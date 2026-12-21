@@ -1,5 +1,5 @@
 import { ROUND, TASKS } from "./rubric.js?v=4";
-import { t } from "./i18n.js?v=4";
+import { t } from "./i18n.js?v=5";
 
 const KEY = "robot-annotation-demo-v1";
 const SESSION = "robot-annotation-demo-user";
@@ -80,7 +80,7 @@ export function accepted(taskId) {
 }
 export function reserve(id,type) {
   const person=personFor(id);
-  if (state.roundStatus!=="open" || !person || person.training!=="passed" || person.status!=="active" || person.qc==="excluded") return null;
+  if (state.roundStatus!=="open" || !person || person.status!=="active" || person.qc==="excluded") return null;
   const allowed=TASKS.filter(t=>t.type===type && state.reviewed[t.id]);
   const rows=personal(id);
   const resumed=rows.find(a=>a.status==="draft" && allowed.some(t=>t.id===a.taskId));

@@ -1,10 +1,10 @@
-import { t as msg, languagePicker, bindLanguagePicker, localeURL, demoName } from "./i18n.js?v=4";
+import { t as msg, languagePicker, bindLanguagePicker, localeURL, demoName } from "./i18n.js?v=5";
 
 (async function setup() {
-  const s = await import("./store.js?v=4");
+  const s = await import("./store.js?v=5");
   const { ROUND, TASKS, TRAINING, types, questionOptions, issueCategories, issueText } = await import("./rubric.js?v=4");
   const { attachPlayer, finished, mediaCard } = await import("./player.js?v=4");
-  const { adminUI } = await import("./admin.js?v=4");
+  const { adminUI } = await import("./admin.js?v=5");
   const app = document.querySelector("#app");
   document.querySelector(".skiplink").textContent=msg("跳到内容");
   const modal = document.querySelector("#modal");
@@ -22,7 +22,7 @@ import { t as msg, languagePicker, bindLanguagePicker, localeURL, demoName } fro
   const savedView=sessionStorage.getItem(routeKey);
   const availableViews=user===s.admin.id?["people","rounds"]:[...Object.keys(types),"training","practice","mine"];
   let view=availableViews.includes(savedView)?savedView:
-    user===s.admin.id?"people":s.personFor(user)?.training==="passed"?"score":"training";
+    user===s.admin.id?"people":"score";
 
   function notify(message){
     const node = $("#announce");
@@ -68,7 +68,7 @@ import { t as msg, languagePicker, bindLanguagePicker, localeURL, demoName } fro
   function selectActor(id){
     user = id;
     s.signIn(id);
-    navigate(id===s.admin.id ? "people" : s.personFor(id)?.training==="passed" ? "score" : "training");
+    navigate(id===s.admin.id ? "people" : "score");
   }
   function entry(){
     $("#main").innerHTML = `<section class="hero"><h1>Robojudge2</h1>
@@ -85,7 +85,7 @@ import { t as msg, languagePicker, bindLanguagePicker, localeURL, demoName } fro
   function actorForm(creating){
     const pane = showDialog(creating?msg("注册演示账号"):msg("登录演示账号"), `<form class="form-stack">
       <label><span class="label">${msg("演示昵称")}</span><input type="text" name="nickname" maxlength="30" required autocomplete="off" autofocus></label>
-      <p role="alert" class="error" hidden></p><div class="action-row"><button class="btn primary">${creating?msg("注册并开始培训"):msg("登录")}</button></div></form>`);
+      <p role="alert" class="error" hidden></p><div class="action-row"><button class="btn primary">${creating?msg("注册并开始标注"):msg("登录")}</button></div></form>`);
     pane.querySelector("form").onsubmit = event => {
       event.preventDefault();
       const name = String(new FormData(event.currentTarget).get("nickname")).trim();
@@ -270,10 +270,13 @@ import { t as msg, languagePicker, bindLanguagePicker, localeURL, demoName } fro
 
   function training(person){
     const passed=person.training==="passed";
-    $("#main").innerHTML=heading(msg("培训"),"",badge(passed?msg("已通过"):msg("还没通过"),passed?"ok":"wait"))+`<div class="panel pad stack training-start">
-    <p>${msg("培训材料待补。可以先做一道演示练习。")}</p>
-    ${guideLinks()}<div>${button(passed?msg("开始标注"):msg("做演示练习"),"begin","primary")}</div></div>`;
-    $("[data-action=begin]").onclick=()=>navigate(passed?"score":"practice");
+    $("#main").innerHTML=heading(msg("培训"),"",badge(passed?msg("已通过"):msg("未做练习"),passed?"ok":""))+`<div class="panel pad stack training-start">
+    <p>${msg("演示版可以直接标注，练习选做。")}</p>
+    <div class="action-row">${button(msg("直接开始标注"),"begin","primary")}${passed?"":button(msg("做演示练习"),"practice")}</div>
+    ${guideLinks()}</div>`;
+    $("[data-action=begin]").onclick=()=>navigate("score");
+    const practice=$("[data-action=practice]");
+    if(practice)practice.onclick=()=>navigate("practice");
   }
   function mine(){
     const rows=s.personal(user).slice().reverse();
@@ -310,10 +313,6 @@ import { t as msg, languagePicker, bindLanguagePicker, localeURL, demoName } fro
     }
     if(view==="mine"){mine();return;}
     function unavailable(message){main.innerHTML=heading(types[view])+`<div class="panel empty">${esc(message)}</div>`;}
-    if(person.training!=="passed"){
-      main.innerHTML=heading(types[view])+`<div class="panel pad stack"><h2>${msg("先完成培训")}</h2><div>${button(msg("开始培训"),"train","primary")}</div></div>`;
-      $("[data-action=train]").onclick=()=>navigate("training");return;
-    }
     if(person.status!=="active"||person.qc==="excluded"){unavailable(msg("当前账号暂停领题。已保存的内容可在「我的记录」查看。"));return;}
     if(s.state.roundStatus!=="open"){unavailable(msg("本轮已暂停，草稿已保留。"));return;}
     const assignment=s.reserve(person.id,view);

@@ -1,10 +1,10 @@
-import { t as msg, language, demoName } from "./i18n.js?v=4";
+import { t as msg, language, demoName } from "./i18n.js?v=5";
 
 import { agreement } from "./agreement.js?v=4";
 import { issueText } from "./rubric.js?v=4";
 
 export function adminUI({ s, esc, badge, button, heading, showDialog, notify, render, TASKS, types, ROUND, mediaCard, inspectMedia }) {
-  const labels = { active: msg("可领题"), paused: msg("暂停领题"), passed: msg("已通过"), pending: msg("待培训"), clear: msg("正常"), flagged: msg("待核实"), excluded: msg("已剔除") };
+  const labels = { active: msg("可领题"), paused: msg("暂停领题"), passed: msg("已通过"), pending: msg("未做练习"), clear: msg("正常"), flagged: msg("待核实"), excluded: msg("已剔除") };
   const tones = { active: "ok", passed: "ok", clear: "ok", pending: "wait", flagged: "wait", excluded: "alert" };
   const status = value => badge(labels[value],tones[value]??"");
   const date = value => value ? new Date(value).toLocaleString(language==="en"?"en-US":"zh-CN",{month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hour12:false}) : "—";
@@ -29,13 +29,13 @@ export function adminUI({ s, esc, badge, button, heading, showDialog, notify, re
     const members=s.state.people;
     host.innerHTML=heading(msg("全员进度"),"",button(msg("导出 JSON"),"export",""))+
     `<div class="tiles">
-      ${[[msg("标注员"),members.length],[msg("已通过培训"),members.filter(p=>p.training==="passed").length],
+      ${[[msg("标注员"),members.length],[msg("练习已通过"),members.filter(p=>p.training==="passed").length],
       [msg("正在标注"),members.filter(p=>counts(p.id).remaining>0&&p.status==="active"&&p.qc!=="excluded").length],
       [msg("QC 待核实"),members.filter(p=>p.qc==="flagged").length]].map(([name,n])=>`<div class="panel tile"><span class="secondary">${name}</span><strong>${n}</strong></div>`).join("")}
     </div><section class="panel pad">
       <div class="filters">
       <label><span class="label">${msg("找标注员")}</span><input id="person-search" type="text" placeholder="${msg("输入昵称")}" autocomplete="off"></label>
-      <label><span class="label">${msg("筛选状态")}</span><select id="person-filter"><option value="">${msg("全部")}</option><option value="pending">${msg("待培训")}</option><option value="flagged">${msg("QC 待核实")}</option><option value="excluded">${msg("QC 已剔除")}</option><option value="paused">${msg("暂停领题")}</option></select></label>
+      <label><span class="label">${msg("筛选状态")}</span><select id="person-filter"><option value="">${msg("全部")}</option><option value="pending">${msg("未做练习")}</option><option value="flagged">${msg("QC 待核实")}</option><option value="excluded">${msg("QC 已剔除")}</option><option value="paused">${msg("暂停领题")}</option></select></label>
       </div>
       <div class="table-wrap"><table aria-label="${msg("全员进度")}"><thead><tr><th>${msg("姓名")}</th><th>${msg("培训")}</th><th>${msg("账号")}</th><th>${msg("提交 / 已领")}</th><th>${msg("待提交")}</th><th>${msg("报错")}</th><th>QC</th><th>${msg("最近提交")}</th></tr></thead><tbody id="people-rows"></tbody></table></div>
     </section>`;
