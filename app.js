@@ -1,10 +1,10 @@
-import { t as msg, languagePicker, bindLanguagePicker, localeURL, demoName } from "./i18n.js?v=5";
+import { t as msg, languagePicker, bindLanguagePicker, localeURL, demoName } from "./i18n.js?v=6";
 
 (async function setup() {
-  const s = await import("./store.js?v=5");
-  const { ROUND, TASKS, TRAINING, types, questionOptions, issueCategories, issueText } = await import("./rubric.js?v=4");
+  const s = await import("./store.js?v=6");
+  const { ROUND, TASKS, TRAINING, types, taskQueue, questionOptions, issueCategories, issueText } = await import("./rubric.js?v=6");
   const { attachPlayer, finished, mediaCard } = await import("./player.js?v=4");
-  const { adminUI } = await import("./admin.js?v=5");
+  const { adminUI } = await import("./admin.js?v=6");
   const app = document.querySelector("#app");
   document.querySelector(".skiplink").textContent=msg("跳到内容");
   const modal = document.querySelector("#modal");
@@ -19,7 +19,13 @@ import { t as msg, languagePicker, bindLanguagePicker, localeURL, demoName } fro
   let user = s.userId(), players = [], toastTimer, dialogPlayers = [];
   if (!s.personFor(user) && user !== s.admin.id) user = null;
   const routeKey="robot-annotation-demo-view";
+  const taskKey=queue=>routeKey+"-task-"+queue;
   const savedView=sessionStorage.getItem(routeKey);
+  if(savedView==="stages"){
+    const legacy=TASKS.find(t=>t.type==="stages"&&s.personal(user).some(a=>a.taskId===t.id&&a.status==="draft"));
+    if(legacy)sessionStorage.setItem(taskKey("score"),legacy.id);
+    sessionStorage.setItem(routeKey,"score");
+  }
   const availableViews=user===s.admin.id?["people","rounds"]:[...Object.keys(types),"training","practice","mine"];
   let view=availableViews.includes(savedView)?savedView:
     user===s.admin.id?"people":"score";
@@ -59,7 +65,7 @@ import { t as msg, languagePicker, bindLanguagePicker, localeURL, demoName } fro
 
   function header(person){
     const nav = person?.id===s.admin.id ? [["people",msg("全员进度")],["rounds",msg("轮次与覆盖")]] :
-      [["score",types.score],["compare",types.compare],["stages",types.stages],["training",msg("培训")],["mine",msg("我的记录")]];
+      [["score",types.score],["compare",types.compare],["training",msg("培训")],["mine",msg("我的记录")]];
     return `<header class="topbar"><div class="header-inner">
       <div class="brand"><span class="mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M5 5h14v14H5zM9 9h6v6H9zM2 9h3m-3 6h3m14-6h3m-3 6h3"/></svg></span>Robojudge2</div>
       ${person?`<nav class="nav" aria-label="${msg("主导航")}">${nav.map(([id,name])=>`<button type="button" data-view="${id}" ${view===id||id==="training"&&view==="practice"?'aria-current="page"':""}>${name}</button>`).join("")}</nav>
@@ -73,7 +79,7 @@ import { t as msg, languagePicker, bindLanguagePicker, localeURL, demoName } fro
   function entry(){
     $("#main").innerHTML = `<section class="hero"><h1>Robojudge2</h1>
       <div class="entry-grid">
-        <div class="panel entry-card"><h2>${msg("标注员")}</h2><p>${msg("评分、视频比较和分阶段成败。")}</p><div class="action-row">${button(msg("注册演示账号"),"register","primary")}${button(msg("登录"),"login")}${button(msg("快速体验"),"demo","quiet")}</div></div>
+        <div class="panel entry-card"><h2>${msg("标注员")}</h2><p>${msg("单视频标注和视频比较。")}</p><div class="action-row">${button(msg("注册演示账号"),"register","primary")}${button(msg("登录"),"login")}${button(msg("快速体验"),"demo","quiet")}</div></div>
         <div class="panel entry-card"><h2>${msg("管理员")}</h2><p>${msg("查看全员进度、培训、QC 和任务覆盖。")}</p><div class="action-row">${button(msg("体验管理员"),"admin","primary")}</div></div>
       </div><div class="entry-guide">${guideLinks()}<p class="entry-note">${msg("演示记录只存在这台电脑的浏览器里。")}</p></div>
       <div class="panel entry-video"><img alt="${msg("桌面机械臂、彩色方块和托盘")}" src="./media/s01.jpg"></div></section>`;
@@ -128,20 +134,21 @@ import { t as msg, languagePicker, bindLanguagePicker, localeURL, demoName } fro
     const order = assignment.order.map(id=>task.episodes.find(e=>e.id===id));
     const first = task.type==="score" && !assignment.physicsLocked;
     const person = s.personFor(user);
-    const completed = s.personal(user).filter(a=>a.status==="submitted"&&TASKS.find(t=>t.id===a.taskId)?.type===task.type).length;
+    const queue=taskQueue(task);
+    const completed = s.personal(user).filter(a=>a.status==="submitted"&&taskQueue(TASKS.find(t=>t.id===a.taskId))===queue).length;
     const required = first ? ["physics"] : task.questions.map(q=>q.id);
     const allViews = order.flatMap(ep=>ep.views);
     const watched = () => allViews.every(v=>finished(assignment.watches[v.id]));
     const missing = () => required.some(id=>assignment.answers[id]?.value==null || !assignment.answers[id]?.reason?.trim());
     const sortedQuestions = task.questions.filter(q=>task.type!=="score" || first&&q.id==="physics" || !first&&q.id==="instruction");
     const watchLabel = task.type==="compare"?msg("每局视频"):task.type==="stages"?msg("两个固定视角"):msg("视频");
-    host.innerHTML = heading(training?msg("演示练习"):types[task.type],"",`<div class="page-meta">${training?guideLinks():badge(task.id)+badge(msg("已交 ")+completed+msg(" 题"))}${button(msg("报告问题"),"report")}</div>`)
+    host.innerHTML = heading(training?msg("演示练习"):types[queue],"",`<div class="page-meta">${training?guideLinks():badge(task.id)+badge(msg("已交 ")+completed+msg(" 题"))}${button(msg("报告问题"),"report")}</div>`)
       + `<div class="layout"><div class="stack media-column">${task.type==="compare"?`<div class="panel pad">${context(task)}</div>`:""}
       <div class="media-grid ${order.length>1?"double":""}">${order.map((ep,i)=>mediaCard(ep,videoLabel(i,task),esc)).join("")}</div>
       <div id="watch-note" class="rule"></div></div><div class="question-stack">
       ${training?`<div class="rule">${context(task)}</div>`:""}
       ${task.type==="score"&&!first?`<div class="panel locked"><strong>${msg("物理合理性 ·")} ${esc(assignment.answers.physics.value)} ${msg("分")}</strong><span class="secondary">${msg("已确认")}</span>${context(task)}</div>`:""}
-      ${task.type==="stages"?`<div class="panel pad">${context(task)}<p class="secondary">${msg("做了但没做成，选「失败」。没做到这一步，选「不适用」。")}</p></div>`:""}
+      ${task.type==="stages"?`<div class="panel pad"><h2>${msg("按步骤判断")}</h2>${context(task)}<p class="secondary">${msg("做了但没做成，选「失败」。没做到这一步，选「不适用」。")}</p></div>`:""}
       ${sortedQuestions.map(q=>question(q,assignment,task)).join("")}
       ${first?`<div class="panel locked"><strong>${msg("指令完成度")}</strong><span class="secondary">${msg("确认物理评分后查看指令。")}</span></div>`:""}
       <div class="panel final-bar"><div><span id="requirements"></span><small id="saved">${msg("草稿保存在本浏览器")}</small></div><button type="button" id="submit" class="btn primary" disabled>${training?msg("提交练习"):first?msg("确认物理评分"):msg("提交并继续")}</button></div>
@@ -282,11 +289,15 @@ import { t as msg, languagePicker, bindLanguagePicker, localeURL, demoName } fro
     const rows=s.personal(user).slice().reverse();
     $("#main").innerHTML=heading(msg("我的记录"))+`<div class="panel table-wrap"><table><thead><tr><th>${msg("题号")}</th><th>${msg("题型")}</th><th>${msg("状态")}</th><th>${msg("操作")}</th></tr></thead><tbody>${rows.map(a=>{
       const t=TASKS.find(task=>task.id===a.taskId);
-      return `<tr><td>${esc(a.taskId)}</td><td>${types[t.type]}</td><td>${a.status==="submitted"?badge(msg("已提交"),"ok"):a.status==="issue"?badge(msg("已报错"),"wait"):badge(msg("草稿"))}</td><td><button class="person-button" data-mine="${a.taskId}">${a.status==="draft"?msg("继续"):msg("查看")}</button></td></tr>`;
+      return `<tr><td>${esc(a.taskId)}</td><td>${types[taskQueue(t)]}</td><td>${a.status==="submitted"?badge(msg("已提交"),"ok"):a.status==="issue"?badge(msg("已报错"),"wait"):badge(msg("草稿"))}</td><td><button class="person-button" data-mine="${a.taskId}">${a.status==="draft"?msg("继续"):msg("查看")}</button></td></tr>`;
     }).join("")||msg("<tr><td class=\"empty\" colspan=\"4\">还没有领取任务。</td></tr>")}</tbody></table></div>`;
     document.querySelectorAll("[data-mine]").forEach(link=>link.onclick=()=>{
       const a=rows.find(r=>r.taskId===link.dataset.mine), t=TASKS.find(x=>x.id===a.taskId);
-      if(a.status==="draft"){navigate(t.type);return;}
+      if(a.status==="draft"){
+        const queue=taskQueue(t);
+        sessionStorage.setItem(taskKey(queue),a.taskId);
+        navigate(queue);return;
+      }
       const votes=t.questions.map(q=>{
         const value=a.answers[q.id]?.value;
         const choice=questionOptions(q,a.order).find(v=>String(v.value)===String(value));
@@ -302,7 +313,11 @@ import { t as msg, languagePicker, bindLanguagePicker, localeURL, demoName } fro
     bindLanguagePicker(app,()=>players.forEach(player=>player.controller.pause()));
     document.querySelectorAll("[data-view]").forEach(link=>link.onclick=()=>navigate(link.dataset.view));
     if(!person){entry();return;}
-    $("[data-action=sign-out]").onclick=()=>{s.signOut();sessionStorage.removeItem(routeKey);user=null;render();};
+    $("[data-action=sign-out]").onclick=()=>{
+      s.signOut();sessionStorage.removeItem(routeKey);
+      Object.keys(types).forEach(queue=>sessionStorage.removeItem(taskKey(queue)));
+      user=null;render();
+    };
     const main=$("#main");
     if(person.id===s.admin.id){if(view==="rounds")admin.rounds(main);else admin.people(main);return;}
     if(mobile){main.innerHTML=heading(msg("请在电脑上标注"),msg("使用桌面浏览器打开同一链接。"));return;}
@@ -315,8 +330,9 @@ import { t as msg, languagePicker, bindLanguagePicker, localeURL, demoName } fro
     function unavailable(message){main.innerHTML=heading(types[view])+`<div class="panel empty">${esc(message)}</div>`;}
     if(person.status!=="active"||person.qc==="excluded"){unavailable(msg("当前账号暂停领题。已保存的内容可在「我的记录」查看。"));return;}
     if(s.state.roundStatus!=="open"){unavailable(msg("本轮已暂停，草稿已保留。"));return;}
-    const assignment=s.reserve(person.id,view);
+    const assignment=s.reserve(person.id,view,sessionStorage.getItem(taskKey(view)));
     if(!assignment){unavailable(msg("当前没有可领取的任务。"));return;}
+    sessionStorage.setItem(taskKey(view),assignment.taskId);
     work(TASKS.find(t=>t.id===assignment.taskId),assignment);
   }
   function navigate(next){view=next;sessionStorage.setItem(routeKey,next);render();}

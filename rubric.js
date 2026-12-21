@@ -1,12 +1,13 @@
-import { t as msg } from "./i18n.js?v=4";
+import { t as msg } from "./i18n.js?v=6";
 
 export const ROUND = Object.freeze({ id: "pilot-01", version: "rubric-1", title: msg("Robojudge2 试跑"), target: 3 });
 
 export const types = {
-  score: msg("单视频评分"),
-  compare: msg("视频比较"),
-  stages: msg("阶段成败")
+  score: msg("单视频"),
+  compare: msg("视频比较")
 };
+
+export const taskQueue = task => task?.type==="stages"?"score":task?.type;
 
 const options = (rows) => rows.map(([value, label, detail]) => ({ value, label, detail }));
 

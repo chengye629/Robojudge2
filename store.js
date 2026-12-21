@@ -1,5 +1,5 @@
-import { ROUND, TASKS } from "./rubric.js?v=4";
-import { t } from "./i18n.js?v=5";
+import { ROUND, TASKS, taskQueue } from "./rubric.js?v=6";
+import { t } from "./i18n.js?v=6";
 
 const KEY = "robot-annotation-demo-v1";
 const SESSION = "robot-annotation-demo-user";
@@ -78,19 +78,23 @@ export function accepted(taskId) {
     return a.taskId===taskId && a.status==="submitted" && person && person.qc!=="excluded";
   }).map(assignment=>[assignment.userId,assignment])).values()];
 }
-export function reserve(id,type) {
+export function reserve(id,type,preferredTaskId) {
   const person=personFor(id);
   if (state.roundStatus!=="open" || !person || person.status!=="active" || person.qc==="excluded") return null;
-  const allowed=TASKS.filter(t=>t.type===type && state.reviewed[t.id]);
+  const allowed=TASKS.filter(t=>taskQueue(t)===type && state.reviewed[t.id]);
   const rows=personal(id);
-  const resumed=rows.find(a=>a.status==="draft" && allowed.some(t=>t.id===a.taskId));
+  const drafts=rows.filter(a=>a.status==="draft" && allowed.some(t=>t.id===a.taskId));
+  const resumed=drafts.find(a=>a.taskId===preferredTaskId)??drafts[0];
   if (resumed) return resumed;
   const candidates=allowed.map(task=>({
     task, effective:accepted(task.id).length,
     pending:state.assignments.filter(a=>a.taskId===task.id && a.status==="draft" && personFor(a.userId)?.status==="active" && personFor(a.userId)?.qc!=="excluded").length
   })).filter(({task,effective})=>effective<ROUND.target && !rows.some(a=>a.taskId===task.id));
   if (!candidates.length) return null;
-  const chosen=candidates.map(entry=>({...entry,tie:Math.random()})).sort((a,b)=>a.effective-b.effective || a.pending-b.pending || a.tie-b.tie)[0].task;
+  // In the demo, show the two-score form before a question with steps.
+  const chosen=candidates.map(entry=>({...entry,tie:Math.random()})).sort((a,b)=>
+    Number(a.task.type==="stages")-Number(b.task.type==="stages") ||
+    a.effective-b.effective || a.pending-b.pending || a.tie-b.tie)[0].task;
   const order=chosen.episodes.map(episode=>episode.id);
   for (let i=order.length-1;i>0;i--) {
     const j=Math.floor(Math.random()*(i+1));[order[i],order[j]]=[order[j],order[i]];

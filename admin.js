@@ -1,7 +1,7 @@
-import { t as msg, language, demoName } from "./i18n.js?v=5";
+import { t as msg, language, demoName } from "./i18n.js?v=6";
 
-import { agreement } from "./agreement.js?v=4";
-import { issueText } from "./rubric.js?v=4";
+import { agreement } from "./agreement.js?v=6";
+import { issueText, taskQueue } from "./rubric.js?v=6";
 
 export function adminUI({ s, esc, badge, button, heading, showDialog, notify, render, TASKS, types, ROUND, mediaCard, inspectMedia }) {
   const labels = { active: msg("可领题"), paused: msg("暂停领题"), passed: msg("已通过"), pending: msg("未做练习"), clear: msg("正常"), flagged: msg("待核实"), excluded: msg("已剔除") };
@@ -65,7 +65,7 @@ export function adminUI({ s, esc, badge, button, heading, showDialog, notify, re
     const modal=showDialog(demoName(p),`<div class="person-detail">
       <dl><dt>${msg("注册时间")}</dt><dd>${date(p.createdAt)}</dd><dt>${msg("培训")}</dt><dd>${status(p.training)} ${date(p.trainingAt)}</dd>
       <dt>${msg("账号")}</dt><dd>${status(p.status)}</dd><dt>QC</dt><dd>${status(p.qc)}</dd><dt>${msg("提交 / 已领")}</dt><dd>${data.done} / ${data.rows.length}</dd></dl>
-      <div><h3>${msg("任务记录")}</h3><ul class="box-list">${data.rows.map(a=>`<li><button class="person-button" data-record="${esc(a.taskId)}">${esc(a.taskId)} · ${esc(types[TASKS.find(t=>t.id===a.taskId)?.type]??"")}</button> <small>${a.status==="submitted"?msg("已提交"):a.status==="issue"?msg("已报错"):msg("草稿")} · ${date(a.submittedAt??a.createdAt)}</small></li>`).join("")||msg("<li>还没有任务。</li>")}</ul></div>
+      <div><h3>${msg("任务记录")}</h3><ul class="box-list">${data.rows.map(a=>`<li><button class="person-button" data-record="${esc(a.taskId)}">${esc(a.taskId)} · ${esc(types[taskQueue(TASKS.find(t=>t.id===a.taskId))]??"")}</button> <small>${a.status==="submitted"?msg("已提交"):a.status==="issue"?msg("已报错"):msg("草稿")} · ${date(a.submittedAt??a.createdAt)}</small></li>`).join("")||msg("<li>还没有任务。</li>")}</ul></div>
       <div><h3>${msg("管理记录")}</h3><ul class="box-list">${audit.map(a=>`<li><strong>${esc(msg(a.kind))}</strong> <small>${date(a.createdAt)}</small><p>${esc(a.reason)}</p></li>`).join("")||msg("<li>暂无记录。</li>")}</ul></div>
       <form id="manage-form" class="form-stack">
       <label><span class="label">${msg("人员操作")}</span><select name="action">
@@ -139,7 +139,7 @@ export function adminUI({ s, esc, badge, button, heading, showDialog, notify, re
     function updateCoverage(){
       filters.type=typeSelect.value;filters.coverage=statusSelect.value;
       tableBody.innerHTML=TASKS.filter(t=>{
-        if(filters.type && t.type!==filters.type)return false;
+        if(filters.type && taskQueue(t)!==filters.type)return false;
         const done=s.accepted(t.id).length;
         if(filters.coverage==="missing")return done<ROUND.target;
         if(filters.coverage==="complete")return done>=ROUND.target;
@@ -148,7 +148,7 @@ export function adminUI({ s, esc, badge, button, heading, showDialog, notify, re
       }).map(t=>{
         const done=s.accepted(t.id).length;
         const reported=s.state.assignments.filter(a=>a.taskId===t.id && a.status==="issue").length;
-        return `<tr><td>${t.id}</td><td>${types[t.type]}</td><td>${s.state.reviewed[t.id]?badge(msg("已审"),"ok"):badge(msg("待审"),"wait")} ${reported?badge(reported+msg(" 条报错"),"wait"):""}</td><td>${progress(done,ROUND.target)}</td><td>${Math.max(0,ROUND.target-done)}</td><td>${esc(aggregate(t))}</td><td><div class="inline"><button class="person-button" data-submissions="${t.id}">${msg("标注记录")}</button><button class="person-button" data-task="${t.id}">${msg("材料")}</button></div></td></tr>`;
+        return `<tr><td>${t.id}</td><td>${types[taskQueue(t)]}</td><td>${s.state.reviewed[t.id]?badge(msg("已审"),"ok"):badge(msg("待审"),"wait")} ${reported?badge(reported+msg(" 条报错"),"wait"):""}</td><td>${progress(done,ROUND.target)}</td><td>${Math.max(0,ROUND.target-done)}</td><td>${esc(aggregate(t))}</td><td><div class="inline"><button class="person-button" data-submissions="${t.id}">${msg("标注记录")}</button><button class="person-button" data-task="${t.id}">${msg("材料")}</button></div></td></tr>`;
       }).join("")||msg("<tr><td colspan=\"7\" class=\"empty\">没有匹配的任务。</td></tr>");
     }
     typeSelect.onchange=updateCoverage;statusSelect.onchange=updateCoverage;
