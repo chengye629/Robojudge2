@@ -1,0 +1,268 @@
+(async function setup() {
+  const s = await import("./store.js");
+  const { ROUND, TASKS, TRAINING, types, questionOptions } = await import("./rubric.js");
+  const { attachPlayer, finished } = await import("./player.js");
+  const { adminUI } = await import("./admin.js");
+  const app = document.querySelector("#app");
+  const modal = document.querySelector("#modal");
+  const $ = selector => document.querySelector(selector);
+  const esc = value => String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+  const badge = (label, kind="") => `<span class="badge ${kind}">${esc(label)}</span>`;
+  const button = (label, action, kind="") => `<button type="button" class="btn ${kind}" data-action="${action}">${esc(label)}</button>`;
+  const heading = (title, copy="", extra="") => `<div class="page-heading"><div><h1>${esc(title)}</h1>${copy?`<p class="secondary">${esc(copy)}</p>`:""}</div>${extra}</div>`;
+  const videoLabel = (index, task) => task.type==="compare" ? "视频 "+String.fromCharCode(65+index) : "视频";
+  const mobile = navigator.userAgentData?.mobile || /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints>1);
+  let user = s.userId(), players = [], toastTimer;
+  if (!s.personFor(user) && user !== s.admin.id) user = null;
+  let view = user===s.admin.id ? "people" : s.personFor(user)?.training==="passed" ? "score" : "training";
+
+  function notify(message){
+    const node = $("#announce");
+    clearTimeout(toastTimer);
+    node.textContent = message;
+    node.hidden = false;
+    toastTimer = setTimeout(() => {node.hidden=true;}, 3800);
+  }
+  function showDialog(title, body) {
+    if (modal.open) modal.close();
+    modal.innerHTML = `<div class="dialog-head"><h2 id="modal-title">${esc(title)}</h2>${button("关闭","close","quiet")}</div><div class="dialog-body">${body}</div>`;
+    modal.querySelector("[data-action=close]").onclick = () => modal.close();
+    modal.showModal();
+    return modal;
+  }
+
+  const admin = adminUI({s,esc,badge,button,heading,showDialog,notify,render,TASKS,types,ROUND});
+  modal.addEventListener("close", () => {if (!modal.open) modal.querySelectorAll("video").forEach(v => v.pause());});
+
+  function header(person){
+    const nav = person?.id===s.admin.id ? [["people","全员进度"],["rounds","轮次与覆盖"]] :
+      [["score",types.score],["compare",types.compare],["stages",types.stages],["training","培训"],["mine","我的记录"]];
+    return `<header class="topbar"><div class="header-inner">
+      <div class="brand"><span class="mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M5 5h14v14H5zM9 9h6v6H9zM2 9h3m-3 6h3m14-6h3m-3 6h3"/></svg></span>机器人视频标注</div>
+      ${person?`<nav class="nav" aria-label="主导航">${nav.map(([id,name])=>`<button type="button" data-view="${id}" ${view===id?'aria-current="page"':""}>${name}</button>`).join("")}</nav>
+      <div class="account"><span class="name">${esc(person.name)}</span>${button("退出","sign-out","quiet")}</div>`:'<div class="account"><span class="badge">演示版</span></div>'}</div></header>`;
+  }
+  function selectActor(id){
+    user = id;
+    s.signIn(id);
+    view = id===s.admin.id ? "people" : s.personFor(id)?.training==="passed" ? "score" : "training";
+    render();
+  }
+  function entry(){
+    $("#main").innerHTML = `<section class="hero"><h1>机器人视频标注</h1><p>查看执行过程，判断是否做到、是否合理，并记下画面依据。</p>
+      <div class="entry-grid">
+        <div class="panel entry-card"><h2>标注员</h2><p>评分、视频比较和分阶段成败。</p><div class="action-row">${button("注册演示账号","register","primary")}${button("登录","login")}${button("快速体验","demo","quiet")}</div></div>
+        <div class="panel entry-card"><h2>管理员</h2><p>查看全员进度、培训、QC 和任务覆盖。</p><div class="action-row">${button("体验管理员","admin","primary")}</div></div>
+      </div><p class="entry-note">演示记录保存在当前浏览器。请使用演示昵称。</p>
+      <div class="panel entry-video"><img alt="桌面机械臂、彩色方块和托盘" src="./media/s01.jpg"></div></section>`;
+    $("[data-action=register]").onclick = () => actorForm(true);
+    $("[data-action=login]").onclick = () => actorForm(false);
+    $("[data-action=demo]").onclick = () => selectActor("demo-member");
+    $("[data-action=admin]").onclick = () => selectActor(s.admin.id);
+  }
+  function actorForm(creating){
+    const pane = showDialog(creating?"注册演示账号":"登录演示账号", `<form class="form-stack">
+      <label><span class="label">演示昵称</span><input type="text" name="nickname" maxlength="30" required autocomplete="off" autofocus></label>
+      <p role="alert" class="error" hidden></p><div class="action-row"><button class="btn primary">${creating?"注册并开始培训":"登录"}</button></div></form>`);
+    pane.querySelector("form").onsubmit = event => {
+      event.preventDefault();
+      const name = String(new FormData(event.currentTarget).get("nickname")).trim();
+      try {
+        const person = creating ? s.register(name) : s.state.people.find(p=>p.name.toLowerCase()===name.toLowerCase());
+        if (!person) throw new Error("这个浏览器没有该演示账号。");
+        pane.close();selectActor(person.id);
+      } catch (error) {
+        const node = pane.querySelector("[role=alert]");
+        node.textContent = error.message;
+        node.hidden = false;
+      }
+    };
+  }
+
+  function mediaCard(episode, label){
+    return `<section class="panel media-panel" data-episode="${episode.id}">
+    <div class="media-top"><strong>${esc(label)}${episode.views.length>1?" · 同步视角":""}</strong><span data-watched class="badge">待观看</span></div>
+    <div class="${episode.views.length>1?"paired":""}">${episode.views.map(asset=>`<div class="media-box"><video src="./media/${asset.id}.webm" poster="./media/${asset.id}.jpg" preload="auto" muted playsinline aria-label="${esc(label+" "+asset.label)}"></video>${episode.views.length>1?`<span class="angle">${esc(asset.label)}</span>`:""}</div>`).join("")}</div>
+    <div class="toolbar"><button type="button" data-play class="btn tiny">播放</button><div class="track"><input class="timeline" type="range" min="0" max="6" step=".05" value="0" aria-label="${esc(label)}进度" data-seek></div><small class="metric" data-time>00:00 / 00:06</small></div>
+    <div class="toolbar"><small class="metric" data-plays>播放 0 次</small></div></section>`;
+  }
+
+  function context(task){
+    return `<div class="context"><p><strong>指令</strong> ${esc(task.prompt)}</p><p><strong>预期结果</strong> ${esc(task.expected)}</p></div>`;
+  }
+  function cueLabel(cue, assignment, task){
+    const index = assignment.order.indexOf(cue.episodeId);
+    return `${task.type==="compare"?videoLabel(index,task)+" · ":""}${cue.start.toFixed(1)}–${cue.end.toFixed(1)} 秒`;
+  }
+
+  function question(q, assignment, task){
+    const answer = assignment.answers[q.id] ?? {};
+    const choices = questionOptions(q,assignment.order);
+    return `<section class="panel question"><div class="question-title"><h2 id="q-${q.id}">${esc(q.label)}</h2></div>
+      <p class="criterion">${esc(q.criterion)}</p><fieldset data-question="${q.id}" aria-labelledby="q-${q.id}" disabled>
+      <div class="options" style="--cols:${choices.length}">${choices.map(o=>`<label class="option"><input type="radio" name="pick-${q.id}" data-answer="${q.id}" value="${esc(o.value)}" ${String(o.value)===String(answer.value)?"checked":""}><span>${Number.isInteger(o.value)?`<strong>${o.value}</strong>`:""}${esc(o.label)}</span></label>`).join("")}</div>
+      ${Number.isInteger(choices[0]?.value)?`<details class="anchor-details"><summary>每档判定说明</summary><dl>${choices.map(o=>`<dt>${o.value} 分</dt><dd>${esc(o.detail)}</dd>`).join("")}</dl></details>`:""}
+      <label class="label" for="reason-${q.id}">理由</label><textarea id="reason-${q.id}" data-reason="${q.id}" spellcheck="false" maxlength="800" placeholder="描述具体画面或动作依据">${esc(answer.reason)}</textarea>
+      <div class="cue-row">${task.type==="compare"?`<select data-cue-source="${q.id}" aria-label="证据视频">${assignment.order.map((id,i)=>`<option value="${id}">${videoLabel(i,task)}</option>`).join("")}</select>`:""}
+      <button class="btn quiet tiny" type="button" data-capture="${q.id}">标记当前片段</button><button class="btn quiet tiny" type="button" data-preview="${q.id}" ${answer.cue?"":"hidden"}>${answer.cue?cueLabel(answer.cue,assignment,task):""}</button>
+      </div></fieldset></section>`;
+  }
+
+  function work(task, assignment){
+    const host = $("#main"), training = task.type==="training";
+    const order = assignment.order.map(id=>task.episodes.find(e=>e.id===id));
+    const first = task.type==="score" && !assignment.physicsLocked;
+    const person = s.personFor(user);
+    const completed = s.personal(user).filter(a=>a.status==="submitted"&&TASKS.find(t=>t.id===a.taskId)?.type===task.type).length;
+    const required = first ? ["physics"] : task.questions.map(q=>q.id);
+    const allViews = order.flatMap(ep=>ep.views);
+    const watched = () => allViews.every(v=>finished(assignment.watches[v.id]));
+    const missing = () => required.some(id=>assignment.answers[id]?.value==null || !assignment.answers[id]?.reason?.trim());
+    const sortedQuestions = task.questions.filter(q=>task.type!=="score" || first&&q.id==="physics" || !first&&q.id==="instruction");
+    const watchLabel = task.type==="compare"?"每局视频":task.type==="stages"?"两个固定视角":"视频";
+    host.innerHTML = heading(training?"培训练习":types[task.type],"",`<div class="page-meta">${badge(training?"练习":task.id)}${training?"":badge("本题型已提交 "+completed)}${button("报告问题","report")}</div>`)
+      + `<div class="layout"><div class="stack media-column">${task.type==="compare"?`<div class="panel pad">${context(task)}</div>`:""}
+      <div class="media-grid ${order.length>1?"double":""}">${order.map((ep,i)=>mediaCard(ep,videoLabel(i,task))).join("")}</div>
+      <div id="watch-note" class="rule"></div></div><div class="question-stack">
+      ${training?`<div class="rule">每题写一句可观察的依据。阶段没开始时，选择「不适用」。${context(task)}</div>`:""}
+      ${task.type==="score"&&!first?`<div class="panel locked"><strong>物理合理性 · ${esc(assignment.answers.physics.value)} 分</strong><span class="secondary">已确认</span>${context(task)}</div>`:""}
+      ${task.type==="stages"?`<div class="panel pad">${context(task)}<p class="secondary">尝试后失败选「失败」。没进入该阶段选「不适用」。</p></div>`:""}
+      ${sortedQuestions.map(q=>question(q,assignment,task)).join("")}
+      ${first?`<div class="panel locked"><strong>指令完成度</strong><span class="secondary">确认物理评分后查看指令。</span></div>`:""}
+      <div class="panel final-bar"><span id="saved" class="secondary">草稿保存在本浏览器</span><button type="button" id="submit" class="btn primary" disabled>${training?"提交练习":first?"确认物理评分":"提交并继续"}</button></div>
+      <p class="error" role="alert" id="task-error" hidden></p></div></div>`;
+    function gate(){
+      const ready=watched();
+      $("#watch-note").textContent=ready?"已看完，可以作答。":"完整播放"+watchLabel+"后开始作答。";
+      host.querySelectorAll("fieldset[data-question]").forEach(f=>{f.disabled=!ready;});
+      $("#submit").disabled=!ready||missing();
+    }
+    function save(){
+      const ok=s.persist();gate();
+      $("#saved").textContent=ok?"草稿已保存":"无法保存到浏览器";
+    }
+    players = order.map((ep,i)=>({
+      id:ep.id, controller:attachPlayer(host.querySelector(`[data-episode="${ep.id}"]`),ep,videoLabel(i,task),assignment.watches,save,notify)
+    }));
+    gate();
+    function answer(id){return assignment.answers[id] ??= {};}
+    host.querySelectorAll("[data-answer]").forEach(node=>node.onchange=()=>{
+      answer(node.dataset.answer).value=node.value;save();
+    });
+    host.querySelectorAll("[data-reason]").forEach(node=>node.oninput=()=>{
+      answer(node.dataset.reason).reason=node.value;save();
+    });
+    host.querySelectorAll("[data-capture]").forEach(node=>node.onclick=()=>{
+      const id=node.dataset.capture;
+      const epId=host.querySelector(`[data-cue-source="${id}"]`)?.value??order[0].id;
+      const cue=players.find(p=>p.id===epId).controller.evidence();
+      if(!cue||cue.end-cue.start<.1){notify("请先定位要引用的片段。");return;}
+      answer(id).cue=cue;
+      const preview=host.querySelector(`[data-preview="${id}"]`);
+      preview.textContent=cueLabel(cue,assignment,task);
+      preview.hidden=false;save();
+    });
+    host.querySelectorAll("[data-preview]").forEach(node=>node.onclick=()=>{
+      const cue=answer(node.dataset.preview).cue;
+      if(cue){
+        players.filter(p=>p.id!==cue.episodeId).forEach(p=>p.controller.pause());
+        players.find(p=>p.id===cue.episodeId)?.controller.preview(cue);
+      }
+    });
+    function fault(message){
+      $("#task-error").textContent=message;$("#task-error").hidden=false;
+    }
+    $("#submit").onclick=()=>{
+      if(!watched()||missing())return;
+      if(!training&&(s.state.roundStatus!=="open"||!s.state.reviewed[task.id]||person.status!=="active"||person.qc==="excluded")){
+        fault("任务当前不可提交，草稿已保留。");return;
+      }
+      if(first){
+        assignment.physicsLocked=true;
+        if(!s.persist()){delete assignment.physicsLocked;fault("无法保存当前评分。");return;}
+        render();return;
+      }
+      if(task.type==="stages"){
+        const {grasp,move,release,overall}=assignment.answers;
+        if((grasp.value!=="success"&&move.value!=="na")||(move.value!=="success"&&release.value!=="na")){
+          fault("前序阶段未成功时，将未进入的后续阶段标为「不适用」。");return;
+        }
+        if((overall.value==="success")!==[grasp,move,release].every(a=>a.value==="success")){
+          fault("整局判断需要与三个必需阶段的结果一致。");return;
+        }
+      }
+      if(training){
+        if(Object.entries(task.answer).some(([id,value])=>assignment.answers[id].value!==value)){
+          fault("再看一遍。红方块留在桌面，夹爪未开始放置。");return;
+        }
+        person.training="passed";person.trainingAt=new Date().toISOString();assignment.status="submitted";
+        if(!s.persist()){person.training="pending";delete person.trainingAt;assignment.status="draft";fault("无法保存培训结果。");return;}
+        navigate("score");notify("培训通过，可以开始领题。");return;
+      }
+      try{s.finish(assignment,"submitted");render();notify("已提交。");}
+      catch(error){fault(error.message);}
+    };
+    $("[data-action=report]").onclick=()=>{
+      const pane=showDialog("报告问题",`<form class="form-stack"><label><span class="label">原因</span><select name="category"><option>视频无法观看</option><option>关键画面不可见</option><option>题目有歧义</option><option>视角不同步</option></select></label>
+      <label><span class="label">一句说明</span><textarea name="reason" required maxlength="600"></textarea></label><div><button class="btn primary">提交问题</button></div></form>`);
+      pane.querySelector("form").onsubmit=event=>{
+        event.preventDefault();
+        const data=new FormData(event.currentTarget), reason=String(data.get("reason")).trim();
+        if(!reason){notify("请写一句说明。");return;}
+        if(training){pane.close();notify("练习未完成。请重新加载视频或联系管理员。");return;}
+        assignment.report=String(data.get("category"))+"："+reason;
+        try{s.finish(assignment,"issue");pane.close();render();notify("问题已记录。");}
+        catch(error){notify(error.message);}
+      };
+    };
+  }
+
+  function training(person){
+    if(person.training==="passed"){
+      $("#main").innerHTML=heading("培训","",badge("已通过","ok"))+`<div class="panel pad stack"><h2>作答规则</h2><ol class="stack" style="padding-left:22px"><li>完整看完每局和必看视角。</li><li>物理和指令分别判断。每道题写可观察的理由。</li><li>阶段未进入选「不适用」。画面不足或题目有歧义，用「报告问题」。</li></ol><div>${button("开始标注","begin","primary")}</div></div>`;
+      $("[data-action=begin]").onclick=()=>navigate("score");
+    }else work(TRAINING,s.practice(person.id));
+  }
+  function mine(){
+    const rows=s.personal(user).slice().reverse();
+    $("#main").innerHTML=heading("我的记录")+`<div class="panel table-wrap"><table><thead><tr><th>题号</th><th>题型</th><th>状态</th><th>操作</th></tr></thead><tbody>${rows.map(a=>{
+      const t=TASKS.find(task=>task.id===a.taskId);
+      return `<tr><td>${esc(a.taskId)}</td><td>${types[t.type]}</td><td>${a.status==="submitted"?badge("已提交","ok"):a.status==="issue"?badge("已报错","wait"):badge("草稿")}</td><td><button class="person-button" data-mine="${a.taskId}">${a.status==="draft"?"继续":"查看"}</button></td></tr>`;
+    }).join("")||'<tr><td class="empty" colspan="4">还没有领取任务。</td></tr>'}</tbody></table></div>`;
+    document.querySelectorAll("[data-mine]").forEach(link=>link.onclick=()=>{
+      const a=rows.find(r=>r.taskId===link.dataset.mine), t=TASKS.find(x=>x.id===a.taskId);
+      if(a.status==="draft"){navigate(t.type);return;}
+      const votes=t.questions.map(q=>{
+        const value=a.answers[q.id]?.value;
+        const choice=questionOptions(q,a.order).find(v=>String(v.value)===String(value));
+        return choice?`<li><strong>${esc(q.label)} · ${esc(typeof choice.value==="number"?choice.value+" 分":choice.label)}</strong><p>${esc(a.answers[q.id].reason)}</p></li>`:"";
+      }).join("");
+      showDialog(a.taskId,`<div class="person-detail">${a.report?`<p>${esc(a.report)}</p>`:""}<ul class="box-list">${votes}</ul></div>`);
+    });
+  }
+  function render(){
+    players.forEach(p=>p.controller.dispose());players=[];
+    const person=user===s.admin.id?s.admin:s.personFor(user);
+    app.innerHTML=header(person)+`<main class="shell" id="main" tabindex="-1"></main>`;
+    document.querySelectorAll("[data-view]").forEach(link=>link.onclick=()=>navigate(link.dataset.view));
+    if(!person){entry();return;}
+    $("[data-action=sign-out]").onclick=()=>{s.signOut();user=null;render();};
+    const main=$("#main");
+    if(person.id===s.admin.id){if(view==="rounds")admin.rounds(main);else admin.people(main);return;}
+    if(mobile){main.innerHTML=heading("请在电脑上标注","使用桌面浏览器打开同一链接。");return;}
+    if(view==="training"){training(person);return;}
+    if(view==="mine"){mine();return;}
+    function unavailable(message){main.innerHTML=heading(types[view])+`<div class="panel empty">${esc(message)}</div>`;}
+    if(person.training!=="passed"){
+      main.innerHTML=heading(types[view])+`<div class="panel pad stack"><h2>先完成培训</h2><div>${button("开始培训","train","primary")}</div></div>`;
+      $("[data-action=train]").onclick=()=>navigate("training");return;
+    }
+    if(person.status!=="active"||person.qc==="excluded"){unavailable("当前账号暂停领题。已保存的内容可在「我的记录」查看。");return;}
+    if(s.state.roundStatus!=="open"){unavailable("本轮已暂停，草稿已保留。");return;}
+    const assignment=s.reserve(person.id,view);
+    if(!assignment){unavailable("当前没有可领取的任务。");return;}
+    work(TASKS.find(t=>t.id===assignment.taskId),assignment);
+  }
+  function navigate(next){view=next;render();}
+  render();
+})();
