@@ -1,7 +1,8 @@
-import { t as msg, language, demoName } from "./i18n.js?v=6";
+import { t as msg, language, demoName } from "./i18n.js?v=7";
 
-import { agreement } from "./agreement.js?v=6";
-import { issueText, taskQueue } from "./rubric.js?v=6";
+import { agreement } from "./agreement.js?v=7";
+import { issueText, taskQueue, questionOptions } from "./rubric.js?v=7";
+import { isQaTask, qaStatus } from "./qa.js?v=7";
 
 export function adminUI({ s, esc, badge, button, heading, showDialog, notify, render, TASKS, types, ROUND, mediaCard, inspectMedia }) {
   const labels = { active: msg("可领题"), paused: msg("暂停领题"), passed: msg("已通过"), pending: msg("未做练习"), clear: msg("正常"), flagged: msg("待核实"), excluded: msg("已剔除") };
@@ -20,7 +21,20 @@ export function adminUI({ s, esc, badge, button, heading, showDialog, notify, re
     return `<div class="table-progress"><span>${done} / ${total}</span><div class="progress" role="progressbar" aria-label="${msg("提交进度")}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent}"><span style="width:${percent}%"></span></div></div>`;
   }
   function exportJson(){
-    const data={round:ROUND,generatedAt:new Date().toISOString(),effectiveCoverage:TASKS.map(t=>({id:t.id,count:s.accepted(t.id).length})),agreement:agreement(TASKS,s.accepted),...s.state};
+    const qaRecords=TASKS.filter(isQaTask).flatMap(task=>s.accepted(task.id).filter(a=>qaStatus(task,a).ready).flatMap(a=>
+      task.questions.filter(q=>q.kind==="qa").map(q=>{
+        const answer=a.answers[q.id];
+        const videos=a.order.map(id=>task.episodes.find(ep=>ep.id===id)).map(ep=>({
+          id:ep.id,views:ep.views.map(view=>({id:view.id,label:view.label,file:`media/${view.id}.webm`}))
+        }));
+        return {
+          taskId:task.id,annotatorId:a.userId,questionId:q.id,question:q.label,expected:task.expected,criterion:q.criterion,
+          videos,answer:answer.value,choices:questionOptions(q,a.order),
+          evidence:a.order.map(id=>answer.evidence[id]),reason:answer.reason,submittedAt:a.submittedAt
+        };
+      })
+    ));
+    const data={round:ROUND,generatedAt:new Date().toISOString(),effectiveCoverage:TASKS.map(t=>({id:t.id,count:s.accepted(t.id).length})),agreement:agreement(TASKS,s.accepted),qaRecords,...s.state};
     const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:"application/json"}));
     const anchor=document.createElement("a");anchor.href=url;anchor.download="Robojudge2-demo-records.json";anchor.click();
     setTimeout(()=>URL.revokeObjectURL(url),1500);
@@ -96,10 +110,17 @@ export function adminUI({ s, esc, badge, button, heading, showDialog, notify, re
     const t=TASKS.find(task=>task.id===taskId);
     const votes=Object.entries(a.answers).map(([key,answer])=>{
       const q=t.questions.find(x=>x.id===key);
-      const option=q?.options?.find(x=>String(x.value)===String(answer.value))?.label;
+      const option=q&&questionOptions(q,a.order).find(x=>String(x.value)===String(answer.value))?.label;
       const episodeIndex=a.order.indexOf(answer.value);
       const result=option ?? (episodeIndex>=0?msg("视频 ")+String.fromCharCode(65+episodeIndex):answer.value==="tie"?msg("并列"):answer.value);
-      return `<li><strong>${esc(q?.label??key)}${answer.value!=null?" · "+esc(result):""}</strong><p>${esc(answer.reason||msg("尚未填写理由"))}</p>${answer.cue?`<button type="button" class="btn quiet tiny" data-record-cue="${esc(key)}">${msg("回放")} ${answer.cue.start.toFixed(1)}–${answer.cue.end.toFixed(1)} ${msg("秒")}</button>`:""}</li>`;
+      const evidence=a.order.map(episodeId=>answer.evidence?.[episodeId]).filter(clip=>
+        clip && Number.isFinite(clip.start) && Number.isFinite(clip.end) && clip.end>clip.start);
+      const replay=evidence.map(clip=>{
+        const label=t.type==="compare"?msg("视频 ")+String.fromCharCode(65+a.order.indexOf(clip.episodeId))+" · ":"";
+        const range=clip.mode==="whole"?msg("整段"):`${clip.start.toFixed(1)}–${clip.end.toFixed(1)} ${msg("秒")}`;
+        return `<button type="button" class="btn quiet tiny" data-evidence-question="${esc(key)}" data-evidence-episode="${esc(clip.episodeId)}">${esc(label+range)}</button>`;
+      }).join("");
+      return `<li><strong>${esc(q?.label??key)}${answer.value!=null?" · "+esc(result):""}</strong><p>${esc(answer.reason||msg("尚未填写理由"))}</p>${replay}${answer.cue?`<button type="button" class="btn quiet tiny" data-record-cue="${esc(key)}">${msg("回放")} ${answer.cue.start.toFixed(1)}–${answer.cue.end.toFixed(1)} ${msg("秒")}</button>`:""}</li>`;
     });
     const episodes=a.order.map((key,index)=>({episode:t.episodes.find(ep=>ep.id===key),label:t.type==="compare"?msg("视频 ")+String.fromCharCode(65+index):msg("视频")}));
     const watched=episodes.flatMap(({episode,label})=>episode.views.map(view=>{
@@ -115,6 +136,8 @@ export function adminUI({ s, esc, badge, button, heading, showDialog, notify, re
     modal.querySelector("[data-action=back]").onclick=back;
     const playCue=inspectMedia(episodes);
     modal.querySelectorAll("[data-record-cue]").forEach(link=>link.onclick=()=>playCue(a.answers[link.dataset.recordCue].cue));
+    modal.querySelectorAll("[data-evidence-episode]").forEach(link=>link.onclick=()=>
+      playCue(a.answers[link.dataset.evidenceQuestion].evidence[link.dataset.evidenceEpisode]));
   }
 
   function rounds(host){
@@ -188,11 +211,12 @@ export function adminUI({ s, esc, badge, button, heading, showDialog, notify, re
   function aggregate(task){
     const rows=s.accepted(task.id);
     if(rows.length<ROUND.target) return msg("待补齐");
-    const answers=task.type==="score"
+    const qaQuestion=task.questions.find(q=>q.kind==="qa");
+    const answers=task.type==="score"&&!qaQuestion
       ? task.questions.map(q=>rows.map(a=>Number(a.answers[q.id]?.value)).filter(Number.isFinite).sort((a,b)=>a-b))
-      : [rows.map(a=>a.answers[task.type==="compare"?"preference":"overall"]?.value).filter(Boolean)];
+      : [rows.map(a=>a.answers[qaQuestion?.id??(task.type==="compare"?"preference":"overall")]?.value).filter(Boolean)];
     if(answers.some(a=>a.length<ROUND.target)) return msg("待核实");
-    if(task.type==="score"){
+    if(task.type==="score"&&!qaQuestion){
       const medians=answers.map(values=>(values[Math.floor((values.length-1)/2)]+values[Math.floor(values.length/2)])/2);
       return msg("物理 ")+medians[0]+msg(" · 指令 ")+medians[1];
     }
@@ -201,6 +225,7 @@ export function adminUI({ s, esc, badge, button, heading, showDialog, notify, re
     const winner=Object.keys(counts).find(k=>counts[k]>values.length/2);
     if(!winner) return msg("无多数 · 待裁决");
     if(task.type==="compare") return winner==="tie"?msg("并列"):`${msg("组内第")} ${task.episodes.findIndex(e=>e.id===winner)+1} ${msg("局")}`;
+    if(qaQuestion)return questionOptions(qaQuestion,task.episodes.map(ep=>ep.id)).find(choice=>choice.value===winner)?.label??winner;
     return winner==="success"?msg("成功"):msg("失败");
   }
 
@@ -208,12 +233,41 @@ export function adminUI({ s, esc, badge, button, heading, showDialog, notify, re
     const t=TASKS.find(task=>task.id===taskId);
     const reports=s.state.assignments.filter(a=>a.taskId===taskId&&a.status==="issue");
     const episodes=t.episodes.map((episode,i)=>({episode,label:msg("第 ")+(i+1)+msg(" 局")}));
+    const qa=t.questions.find(q=>q.kind==="qa");
+    const reference=s.state.qaReferences[t.id];
+    const qaForm=qa?`<form data-qa-reference class="form-stack panel pad">
+      <div><h3>${msg("预期结果和判定规则")}</h3><p>${esc(qa.label)}</p><p>${esc(qa.criterion)}</p></div>
+      <label><span class="label">${msg("参考答案")}</span><select name="reference" required><option value="">${msg("未填写")}</option>
+      ${questionOptions(qa,t.episodes.map(ep=>ep.id)).map(choice=>{
+        const label=episodes.find(({episode})=>episode.id===choice.value)?.label??choice.label;
+        return `<option value="${esc(choice.value)}" ${reference?.value===choice.value?"selected":""}>${esc(label)}</option>`;
+      }).join("")}</select></label>
+      <label><span class="label">${msg("参考理由")}</span><textarea name="reason" maxlength="800" required>${esc(reference?.reason)}</textarea></label>
+      <div><button type="submit" class="btn">${msg("保存参考答案")}</button></div>
+    </form>`:"";
     const modal=showDialog(t.id+msg(" · 材料"),`<div class="form-stack"><p><strong>${esc(t.prompt)}</strong></p><p>${esc(t.expected)}</p>
       <div class="media-grid ${episodes.length>1?"double":""}">${episodes.map(({episode,label})=>mediaCard(episode,label,esc,true)).join("")}</div>
       ${reports.length?`<div class="rule warn">${reports.map(r=>`<p>${esc(issueText(r))}</p>`).join("")}</div>`:""}
-      <p class="secondary">${msg("检查题目是否清楚，视频里能不能看清要判的事，同一组是不是同一来源。")}</p><div class="action-row">${button(s.state.reviewed[t.id]?msg("退回材料"):msg("确认材料已审"),"review-material",s.state.reviewed[t.id]?"":"primary")}</div></div>`,true);
+      ${qaForm}<p class="secondary">${msg("检查题目是否清楚，视频里能不能看清要判的事，同一组是不是同一来源。")}</p><div class="action-row">${button(s.state.reviewed[t.id]?msg("退回材料"):msg("确认材料已审"),"review-material",s.state.reviewed[t.id]?"":"primary")}</div></div>`,true);
     inspectMedia(episodes);
+    const referenceForm=modal.querySelector("[data-qa-reference]");
+    if(referenceForm)referenceForm.onsubmit=event=>{
+      event.preventDefault();
+      const data=new FormData(referenceForm),value=String(data.get("reference")),reason=String(data.get("reason")).trim();
+      if(!value||!reason){notify(msg("先选一个参考答案并写明理由。"));return;}
+      const previous=s.state.qaReferences[t.id];
+      s.state.qaReferences[t.id]={value,reason,updatedAt:new Date().toISOString(),updatedBy:s.admin.id};
+      if(!s.persist()){
+        if(previous)s.state.qaReferences[t.id]=previous;
+        else delete s.state.qaReferences[t.id];
+        notify(msg("参考答案保存失败。"));return;
+      }
+      notify(msg("参考答案已保存。"));
+    };
     modal.querySelector("[data-action=review-material]").onclick=()=>{
+      if(!s.state.reviewed[t.id] && qa && !s.state.qaReferences[t.id]){
+        notify(msg("请先保存 QA 的参考答案。"));return;
+      }
       s.state.reviewed[t.id]=!s.state.reviewed[t.id];
       if(!s.state.reviewed[t.id])s.state.roundStatus="paused";
       s.persist();modal.close();render();notify(s.state.reviewed[t.id]?msg("已记为材料通过。"):msg("已退回材料并暂停本轮。"));

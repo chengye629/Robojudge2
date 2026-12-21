@@ -1,5 +1,6 @@
-import { ROUND, TASKS, taskQueue } from "./rubric.js?v=6";
-import { t } from "./i18n.js?v=6";
+import { ROUND, TASKS, taskQueue } from "./rubric.js?v=7";
+import { t } from "./i18n.js?v=7";
+import { isQaTask, qaStatus } from "./qa.js?v=7";
 
 const KEY = "robot-annotation-demo-v1";
 const SESSION = "robot-annotation-demo-user";
@@ -40,14 +41,20 @@ function seed() {
       example("demo-a","C-01",{preference:{value:"e01",reason:"A 放入正确的红方块，B 放入了蓝方块。",cue:{episodeId:"e01",start:4,end:6}}}),
       {userId:"demo-b",taskId:"C-02",status:"draft",createdAt:day,round:ROUND.id,order:["e03","e04"],watches:{},answers:{}}
     ],
-    training:{},
+    training:{},qaReferences:{},
     audits:[{userId:"demo-b",kind:"标记待核实",reason:"演示记录：两份理由疑似重复，等待查看原始证据。",createdAt:day,actor:admin.id}]
   };
 }
 export const state = (() => {
   try {
     const saved = localStorage.getItem(KEY);
-    return saved ? JSON.parse(saved) : seed();
+    const data=saved ? JSON.parse(saved) : seed();
+    data.qaReferences??={};
+    // These two authored demo questions are ready to try in existing browsers.
+    for(const task of TASKS.filter(isQaTask)){
+      if(!Object.hasOwn(data.reviewed,task.id))data.reviewed[task.id]=true;
+    }
+    return data;
   } catch {return seed();}
 })();
 export function persist() {
@@ -78,10 +85,10 @@ export function accepted(taskId) {
     return a.taskId===taskId && a.status==="submitted" && person && person.qc!=="excluded";
   }).map(assignment=>[assignment.userId,assignment])).values()];
 }
-export function reserve(id,type,preferredTaskId) {
+export function reserve(id,type,preferredTaskId,qaOnly=false) {
   const person=personFor(id);
   if (state.roundStatus!=="open" || !person || person.status!=="active" || person.qc==="excluded") return null;
-  const allowed=TASKS.filter(t=>taskQueue(t)===type && state.reviewed[t.id]);
+  const allowed=TASKS.filter(t=>taskQueue(t)===type && state.reviewed[t.id] && (!qaOnly || isQaTask(t)));
   const rows=personal(id);
   const drafts=rows.filter(a=>a.status==="draft" && allowed.some(t=>t.id===a.taskId));
   const resumed=drafts.find(a=>a.taskId===preferredTaskId)??drafts[0];
@@ -91,8 +98,8 @@ export function reserve(id,type,preferredTaskId) {
     pending:state.assignments.filter(a=>a.taskId===task.id && a.status==="draft" && personFor(a.userId)?.status==="active" && personFor(a.userId)?.qc!=="excluded").length
   })).filter(({task,effective})=>effective<ROUND.target && !rows.some(a=>a.taskId===task.id));
   if (!candidates.length) return null;
-  // In the demo, show the two-score form before a question with steps.
   const chosen=candidates.map(entry=>({...entry,tie:Math.random()})).sort((a,b)=>
+    Number(isQaTask(a.task))-Number(isQaTask(b.task)) ||
     Number(a.task.type==="stages")-Number(b.task.type==="stages") ||
     a.effective-b.effective || a.pending-b.pending || a.tie-b.tie)[0].task;
   const order=chosen.episodes.map(episode=>episode.id);
@@ -121,6 +128,10 @@ export function updatePerson(id, field, next, reason) {
   }
 }
 export function finish(assignment,status) {
+  const task=TASKS.find(item=>item.id===assignment.taskId);
+  if(status==="submitted" && isQaTask(task) && !qaStatus(task,assignment).ready){
+    throw new Error(t("请看完视频，补齐答案、证据和理由。"));
+  }
   const before={...assignment};
   assignment.status=status;
   assignment.submittedAt=timestamp();

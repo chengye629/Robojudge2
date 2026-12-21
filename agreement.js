@@ -1,4 +1,4 @@
-import { questionOptions } from "./rubric.js?v=6";
+import { questionOptions } from "./rubric.js?v=7";
 
 export function agreement(tasks, accepted) {
   const metrics=new Map();

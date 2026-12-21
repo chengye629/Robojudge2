@@ -1,10 +1,12 @@
-import { t as msg, languagePicker, bindLanguagePicker, localeURL, demoName } from "./i18n.js?v=6";
+import { t as msg, languagePicker, bindLanguagePicker, localeURL, demoName } from "./i18n.js?v=7";
+import { isQaTask, qaStatus } from "./qa.js?v=7";
+import { qaEvidenceMarkup, qaFlowMarkup, bindQaEvidence } from "./qa-fields.js?v=7";
 
 (async function setup() {
-  const s = await import("./store.js?v=6");
-  const { ROUND, TASKS, TRAINING, types, taskQueue, questionOptions, issueCategories, issueText } = await import("./rubric.js?v=6");
+  const s = await import("./store.js?v=7");
+  const { ROUND, TASKS, TRAINING, types, taskQueue, questionOptions, issueCategories, issueText } = await import("./rubric.js?v=7");
   const { attachPlayer, finished, mediaCard } = await import("./player.js?v=4");
-  const { adminUI } = await import("./admin.js?v=6");
+  const { adminUI } = await import("./admin.js?v=7");
   const app = document.querySelector("#app");
   document.querySelector(".skiplink").textContent=msg("跳到内容");
   const modal = document.querySelector("#modal");
@@ -118,41 +120,49 @@ import { t as msg, languagePicker, bindLanguagePicker, localeURL, demoName } fro
   function question(q, assignment, task){
     const answer = assignment.answers[q.id] ?? {};
     const choices = questionOptions(q,assignment.order);
+    const qa=q.kind==="qa";
+    const episodes=assignment.order.map((id,index)=>({episode:task.episodes.find(ep=>ep.id===id),index}));
     return `<section class="panel question"><div class="question-title"><h2 id="q-${q.id}">${esc(q.label)}</h2></div>
       <p class="criterion">${esc(q.criterion)}</p><p class="rule stage-hint" data-stage-hint="${q.id}" hidden></p><fieldset data-question="${q.id}" aria-labelledby="q-${q.id}" disabled>
-      <div class="options" style="--cols:${choices.length}">${choices.map(o=>`<label class="option"><input type="radio" name="pick-${q.id}" data-answer="${q.id}" value="${esc(o.value)}" ${String(o.value)===String(answer.value)?"checked":""}><span>${Number.isInteger(o.value)?`<strong>${o.value}</strong>`:""}${esc(o.label)}</span></label>`).join("")}</div>
+      ${qa?`<h3 class="qa-label">${msg("选一个答案")}</h3>`:""}
+      <div class="options ${qa?"qa-options":""}" style="--cols:${choices.length}">${choices.map(o=>`<label class="option"><input type="radio" name="pick-${q.id}" data-answer="${q.id}" value="${esc(o.value)}" ${String(o.value)===String(answer.value)?"checked":""}><span>${Number.isInteger(o.value)?`<strong>${o.value}</strong>`:""}${esc(o.label)}</span></label>`).join("")}</div>
       ${Number.isInteger(choices[0]?.value)?`<details class="anchor-details"><summary>${msg("每档判定说明")}</summary><dl>${choices.map(o=>`<dt>${o.value} ${msg("分")}</dt><dd>${esc(o.detail)}</dd>`).join("")}</dl></details>`:""}
-      <label class="label" for="reason-${q.id}">${msg("理由")}</label><textarea id="reason-${q.id}" data-reason="${q.id}" spellcheck="false" maxlength="800" placeholder="${msg("写清哪个东西、发生了什么")}">${esc(answer.reason)}</textarea>
-      <div class="cue-row">${task.type==="compare"?`<select data-cue-source="${q.id}" aria-label="${msg("证据视频")}">${assignment.order.map((id,i)=>`<option value="${id}">${videoLabel(i,task)}</option>`).join("")}</select>`:""}
+      ${qa?qaEvidenceMarkup(q,answer,episodes,index=>videoLabel(index,task),esc):""}
+      <label class="label" for="reason-${q.id}">${msg(qa?"为什么选这个答案？":"理由")}</label><textarea id="reason-${q.id}" data-reason="${q.id}" spellcheck="false" maxlength="800" placeholder="${msg(qa?"写出你看到什么，为什么能支持你的答案。":"写清哪个东西、发生了什么")}">${esc(answer.reason)}</textarea>
+      ${qa?"":`<div class="cue-row">${task.type==="compare"?`<select data-cue-source="${q.id}" aria-label="${msg("证据视频")}">${assignment.order.map((id,i)=>`<option value="${id}">${videoLabel(i,task)}</option>`).join("")}</select>`:""}
       <button class="btn quiet tiny" type="button" data-capture="${q.id}">${msg("标记当前片段")}</button><button class="btn quiet tiny" type="button" data-preview="${q.id}" ${answer.cue?"":"hidden"}>${answer.cue?cueLabel(answer.cue,assignment,task):""}</button>
       <button class="btn quiet tiny" type="button" data-clear-cue="${q.id}" ${answer.cue?"":"hidden"}>${msg("移除证据")}</button>
-      </div></fieldset></section>`;
+      </div>`}</fieldset></section>`;
   }
 
   function work(task, assignment){
     const host = $("#main"), training = task.type==="training";
     const order = assignment.order.map(id=>task.episodes.find(e=>e.id===id));
     const first = task.type==="score" && !assignment.physicsLocked;
+    const qa=isQaTask(task);
     const person = s.personFor(user);
     const queue=taskQueue(task);
     const completed = s.personal(user).filter(a=>a.status==="submitted"&&taskQueue(TASKS.find(t=>t.id===a.taskId))===queue).length;
     const required = first ? ["physics"] : task.questions.map(q=>q.id);
     const allViews = order.flatMap(ep=>ep.views);
     const watched = () => allViews.every(v=>finished(assignment.watches[v.id]));
-    const missing = () => required.some(id=>assignment.answers[id]?.value==null || !assignment.answers[id]?.reason?.trim());
+    const missing = () => qa?!qaStatus(task,assignment).ready:
+      required.some(id=>assignment.answers[id]?.value==null || !assignment.answers[id]?.reason?.trim());
     const sortedQuestions = task.questions.filter(q=>task.type!=="score" || first&&q.id==="physics" || !first&&q.id==="instruction");
     const watchLabel = task.type==="compare"?msg("每局视频"):task.type==="stages"?msg("两个固定视角"):msg("视频");
-    host.innerHTML = heading(training?msg("演示练习"):types[queue],"",`<div class="page-meta">${training?guideLinks():badge(task.id)+badge(msg("已交 ")+completed+msg(" 题"))}${button(msg("报告问题"),"report")}</div>`)
+    host.innerHTML = heading(training?msg("演示练习"):types[queue],"",`<div class="page-meta">${training?guideLinks():badge(task.id)+badge(msg("已交 ")+completed+msg(" 题"))}${!training&&!qa?button(msg("QA 示例"),"qa"):""}${button(msg("报告问题"),"report")}</div>`)
       + `<div class="layout"><div class="stack media-column">${task.type==="compare"?`<div class="panel pad">${context(task)}</div>`:""}
       <div class="media-grid ${order.length>1?"double":""}">${order.map((ep,i)=>mediaCard(ep,videoLabel(i,task),esc)).join("")}</div>
       <div id="watch-note" class="rule"></div></div><div class="question-stack">
       ${training?`<div class="rule">${context(task)}</div>`:""}
       ${task.type==="score"&&!first?`<div class="panel locked"><strong>${msg("物理合理性 ·")} ${esc(assignment.answers.physics.value)} ${msg("分")}</strong><span class="secondary">${msg("已确认")}</span>${context(task)}</div>`:""}
       ${task.type==="stages"?`<div class="panel pad"><h2>${msg("按步骤判断")}</h2>${context(task)}<p class="secondary">${msg("做了但没做成，选「失败」。没做到这一步，选「不适用」。")}</p></div>`:""}
+      ${qa?`<div class="panel pad">${qaFlowMarkup()}${task.type==="compare"?"":context(task)}</div>`:""}
       ${sortedQuestions.map(q=>question(q,assignment,task)).join("")}
       ${first?`<div class="panel locked"><strong>${msg("指令完成度")}</strong><span class="secondary">${msg("确认物理评分后查看指令。")}</span></div>`:""}
       <div class="panel final-bar"><div><span id="requirements"></span><small id="saved">${msg("草稿保存在本浏览器")}</small></div><button type="button" id="submit" class="btn primary" disabled>${training?msg("提交练习"):first?msg("确认物理评分"):msg("提交并继续")}</button></div>
       <p class="error" role="alert" id="task-error" hidden></p></div></div>`;
+    let updateQa=()=>{};
     function stageChoices(id, allowed, hint=""){
       const field=host.querySelector(`[data-question="${id}"]`);
       const selection=assignment.answers[id];
@@ -182,7 +192,14 @@ import { t as msg, languagePicker, bindLanguagePicker, localeURL, demoName } fro
       }
       const choiceCount=required.filter(id=>assignment.answers[id]?.value==null).length;
       const reasonCount=required.filter(id=>!assignment.answers[id]?.reason?.trim()).length;
-      $("#requirements").textContent=!ready?msg("先看完")+watchLabel:([choiceCount?choiceCount+msg(" 题没选"):"",reasonCount?reasonCount+msg(" 条理由没写"):""].filter(Boolean).join(" · ")||msg("可以提交"));
+      const status=qa?qaStatus(task,assignment):null;
+      const missingEvidence=status?.answers.reduce((sum,result)=>sum+result.missingEvidence,0)??0;
+      if(status)updateQa(status);
+      $("#requirements").textContent=!ready?msg("先看完")+watchLabel:([
+        choiceCount?choiceCount+msg(" 题没选"):"",
+        missingEvidence?msg("还差证据片段")+" "+missingEvidence:"",
+        reasonCount?reasonCount+msg(" 条理由没写"):""
+      ].filter(Boolean).join(" · ")||msg("可以提交"));
       $("#submit").disabled=!ready||missing();
     }
     function save(){
@@ -195,7 +212,15 @@ import { t as msg, languagePicker, bindLanguagePicker, localeURL, demoName } fro
         players.filter(p=>p.id!==ep.id).forEach(p=>p.controller.pause());
       })
     }));
+    if(qa)updateQa=bindQaEvidence({host,task,assignment,players,save,notify});
     gate();
+    const qaButton=host.querySelector("[data-action=qa]");
+    if(qaButton)qaButton.onclick=()=>{
+      const sample=s.reserve(user,queue,undefined,true);
+      if(!sample){notify(msg("暂时没有可领的 QA 题。"));return;}
+      sessionStorage.setItem(taskKey(queue),sample.taskId);
+      render();
+    };
     function answer(id){return assignment.answers[id] ??= {};}
     host.querySelectorAll("[data-answer]").forEach(node=>node.onchange=()=>{
       answer(node.dataset.answer).value=node.value;save();

@@ -1,4 +1,4 @@
-import { t as msg } from "./i18n.js?v=6";
+import { t as msg } from "./i18n.js?v=7";
 
 export const ROUND = Object.freeze({ id: "pilot-01", version: "rubric-1", title: msg("Robojudge2 试跑"), target: 3 });
 
@@ -7,7 +7,7 @@ export const types = {
   compare: msg("视频比较")
 };
 
-export const taskQueue = task => task?.type==="stages"?"score":task?.type;
+export const taskQueue = task => ["stages","qa"].includes(task?.type)?"score":task?.type;
 
 const options = (rows) => rows.map(([value, label, detail]) => ({ value, label, detail }));
 
@@ -72,6 +72,21 @@ const stages = [
   stage("release",msg("阶段 3 · 放置"),msg("夹爪松开，红方块留在绿色托盘内。")),
   {id:"overall",label:msg("整局成败"),criterion:expected,options:doneOptions}
 ];
+const firstFailure = {
+  id:"qa_first_failure",kind:"qa",
+  label:msg("最早在哪一步没做成？"),
+  criterion:msg("按抓取、搬运、放置的顺序判断。机器人没开始就选「未开始」。"),
+  wholeClipAnswers:["not_started"],
+  options:options([
+    ["not_started",msg("未开始")],["grasp",msg("没抓起来")],
+    ["move",msg("搬运失败")],["release",msg("放置失败")],["complete",msg("都做成了")]
+  ])
+};
+const compareGoal = {
+  id:"qa_compare_goal",kind:"qa",choiceMode:"episodes",
+  label:msg("哪一局把红方块放进了托盘？"),
+  criterion:msg("看结尾红方块的位置和夹爪。两局结果相同就选「并列」。")
+};
 
 export const TASKS = [
   pack("S-01","score",[e1],[physical,goal]),
@@ -79,7 +94,9 @@ export const TASKS = [
   pack("C-01","compare",[e1,e2],[compare]),
   pack("C-02","compare",[e3,e4],[compare]),
   pack("R-01","stages",[multi1],stages),
-  pack("R-02","stages",[multi2],stages)
+  pack("R-02","stages",[multi2],stages),
+  pack("Q-01","qa",[multi2],[firstFailure]),
+  pack("Q-02","compare",[e1,e2],[compareGoal])
 ];
 
 export const TRAINING = {
@@ -92,7 +109,7 @@ export const TRAINING = {
 };
 
 export function questionOptions(question, order) {
-  if (question.id !== "preference") return question.options;
+  if (question.id !== "preference" && question.choiceMode!=="episodes") return question.options;
   return [...order.map((id,index)=>({value:id,label:msg("视频 ")+String.fromCharCode(65+index)})),{value:"tie",label:msg("并列")}];
 }
 
