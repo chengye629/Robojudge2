@@ -26,7 +26,18 @@ export function finished(view) {
   return view?.plays>0 && view.duration>0 && ((1-watchPercent(view)/100)*view.duration)<Math.min(.18,view.duration*.024);
 }
 
-export function attachPlayer(host, episode, label, watches, onChange, announce) {
+export function mediaCard(episode, label, esc, reviewing=false) {
+  return `<section class="panel media-panel" data-episode="${episode.id}">
+  <div class="media-top"><strong>${esc(label)}${episode.views.length>1?" · 同步视角":""}</strong><span data-watched class="badge" ${reviewing?"hidden":""}>待观看</span></div>
+  <div class="${episode.views.length>1?"paired":""}">${episode.views.map(asset=>`<div class="media-box"><video src="./media/${asset.id}.webm" poster="./media/${asset.id}.jpg" preload="auto" muted playsinline aria-label="${esc(label+" "+asset.label)}"></video>${episode.views.length>1?`<span class="angle">${esc(asset.label)}</span>`:""}</div>`).join("")}</div>
+  <div class="toolbar"><button type="button" data-play class="btn tiny">播放</button><div class="track"><input class="timeline" type="range" min="0" max="6" step=".05" value="0" aria-label="${esc(label)}进度" data-seek></div><small class="metric" data-time>00:00 / 00:06</small></div>
+  <div class="toolbar player-tools">
+    <div class="inline"><button type="button" class="btn tiny" data-step="-0.5" aria-label="退后 0.5 秒">−0.5 秒</button><button type="button" class="btn tiny" data-step="0.5" aria-label="前进 0.5 秒">+0.5 秒</button></div>
+    <small class="metric" data-plays ${reviewing?"hidden":""}>播放 0 次</small>
+  </div></section>`;
+}
+
+export function attachPlayer(host, episode, label, watches, onChange, announce, onPlay=()=>{}) {
   const videos=[...host.querySelectorAll("video")];
   const play=host.querySelector("[data-play]");
   const seek=host.querySelector("[data-seek]");
@@ -34,6 +45,8 @@ export function attachPlayer(host, episode, label, watches, onChange, announce) 
   const status=host.querySelector("[data-watched]");
   const counter=host.querySelector("[data-plays]");
   const master=videos[0];
+  const previousTime=Number(watches[episode.views[0].id]?.position)||0;
+  let restored=previousTime===0;
   let interval;
   let pendingPlay=new Set();
   let previewEnd=null;
@@ -50,6 +63,7 @@ export function attachPlayer(host, episode, label, watches, onChange, announce) 
       const view=watches[asset]??={plays:0,ranges:[],duration:0};
       if(!Number.isFinite(video.duration)||video.duration<=0) return;
       view.duration=video.duration;
+      if(index===0 && restored) view.position=video.currentTime;
       const played=[];
       for(let i=0;i<video.played.length;i++) played.push([video.played.start(i),video.played.end(i)]);
       view.ranges=mergeRanges([...view.ranges,...played],view.duration);
@@ -91,6 +105,7 @@ export function attachPlayer(host, episode, label, watches, onChange, announce) 
       return;
     }
     if(master.ended || master.duration-master.currentTime<.04) jump(0);
+    onPlay();
     pendingPlay=new Set(videos);
     try {await Promise.all(videos.map(video=>video.play()));}
     catch {pause();announce("播放未开始，请再点一次播放。");}
@@ -101,10 +116,18 @@ export function attachPlayer(host, episode, label, watches, onChange, announce) 
     if(master.paused) begin(); else pause();
   });
   on(seek,"input",()=>{previewEnd=null;jump(Number(seek.value));});
+  host.querySelectorAll("[data-step]").forEach(step=>on(step,"click",()=>{
+    previewEnd=null;pause();jump(master.currentTime+Number(step.dataset.step));harvest(true);
+  }));
   on(document,"visibilitychange",()=>{if(document.hidden) pause();});
 
   videos.forEach((video,index)=>{
-    on(video,"loadedmetadata",()=>harvest());
+    on(video,"loadedmetadata",()=>{
+      if(!restored && videos.every(v=>Number.isFinite(v.duration))){
+        jump(previousTime);restored=true;
+      }
+      harvest();
+    });
     on(video,"timeupdate",()=>harvest());
     on(video,"playing",()=>{
       if(pendingPlay.delete(video)){
@@ -140,12 +163,20 @@ export function attachPlayer(host, episode, label, watches, onChange, announce) 
     pause,
     evidence(){
       if(!Number.isFinite(master.duration)) return null;
-      const start=Math.round(master.currentTime*10)/10;
+      const start=Math.round(clamp(master.currentTime-.5,0,Math.max(0,master.duration-2))*10)/10;
       return {episodeId:episode.id,start,end:Math.min(master.duration,start+2)};
     },
-    preview(cue){
+    async preview(cue){
       pause();
+      if(!Number.isFinite(master.duration)){
+        announce("视频正在加载，请稍后回放。");return;
+      }
       jump(cue.start);
+      // A seek can briefly make a loaded clip unready on a slower connection.
+      for(let i=0;i<25 && !closed && videos.some(video=>video.seeking || video.readyState<2);i++){
+        await new Promise(resolve=>setTimeout(resolve,40));
+      }
+      if(closed)return;
       previewEnd=cue.end;
       begin();
     },

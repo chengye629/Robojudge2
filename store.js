@@ -15,11 +15,15 @@ const seedPeople = [
   {id:"demo-d",name:"周晴",training:"pending",status:"active",qc:"clear",createdAt:day}
 ];
 function seed() {
-  const example = (userId,taskId,answers) => ({
-    userId,taskId,status:"submitted",createdAt:day,submittedAt:day,round:ROUND.id,
-    order:TASKS.find(task=>task.id===taskId).episodes.map(episode=>episode.id),
-    watches:{"s01":{plays:1,ranges:[[0,6]],duration:6}},answers
-  });
+  const example = (userId,taskId,answers) => {
+    const task=TASKS.find(task=>task.id===taskId);
+    return {
+      userId,taskId,status:"submitted",createdAt:day,submittedAt:day,round:ROUND.id,
+      order:task.episodes.map(episode=>episode.id),
+      watches:Object.fromEntries(task.episodes.flatMap(ep=>ep.views.map(view=>[view.id,{plays:1,ranges:[[0,6]],duration:6}]))),
+      answers
+    };
+  };
   const score = (physics, instruction, reason) => ({
     physics:{value:physics,reason:"方块随夹爪移动，过程中未见穿透。"},
     instruction:{value:instruction,reason}
@@ -32,7 +36,7 @@ function seed() {
       example("demo-b","S-01",score(5,5,"红方块放入托盘。")),
       example("demo-c","S-01",score(4,5,"在片尾看到方块留在盘内。")),
       example("demo-a","S-02",score(5,2,"夹爪把蓝方块放进托盘，红方块仍在桌上。")),
-      example("demo-a","C-01",{preference:{value:"e01",reason:"A 放入正确的红方块，B 放入了蓝方块。"}}),
+      example("demo-a","C-01",{preference:{value:"e01",reason:"A 放入正确的红方块，B 放入了蓝方块。",cue:{episodeId:"e01",start:4,end:6}}}),
       {userId:"demo-b",taskId:"C-02",status:"draft",createdAt:day,round:ROUND.id,order:["e03","e04"],watches:{},answers:{}}
     ],
     training:{},
@@ -68,7 +72,10 @@ export function register(name) {
 export function personFor(id) {return state.people.find(person=>person.id===id);}
 export function personal(id) {return state.assignments.filter(a=>a.userId===id);}
 export function accepted(taskId) {
-  return state.assignments.filter(a=>a.taskId===taskId && a.status==="submitted" && personFor(a.userId)?.qc!=="excluded");
+  return [...new Map(state.assignments.filter(a=>{
+    const person=personFor(a.userId);
+    return a.taskId===taskId && a.status==="submitted" && person && person.qc!=="excluded";
+  }).map(assignment=>[assignment.userId,assignment])).values()];
 }
 export function reserve(id,type) {
   const person=personFor(id);
@@ -99,9 +106,14 @@ export function updatePerson(id, field, next, reason) {
   const person=personFor(id);
   const labels={active:"恢复领题",paused:"暂停领题",clear:"QC 恢复",flagged:"标记待核实",excluded:"QC 剔除"};
   if (!person || !reason.trim() || !labels[next]) throw new Error("请写明操作依据。");
+  const previous=person[field];
+  if(previous===next)throw new Error("当前已经是该状态。");
   person[field]=next;
-  state.audits.push({userId:id,actor:admin.id,kind:labels[next],reason:reason.trim(),createdAt:timestamp()});
-  persist();
+  state.audits.push({userId:id,actor:admin.id,kind:labels[next],previous,next,reason:reason.trim(),createdAt:timestamp()});
+  if(!persist()){
+    state.audits.pop();person[field]=previous;
+    throw new Error("未能保存人员操作，请重试。");
+  }
 }
 export function finish(assignment,status) {
   const before={...assignment};
