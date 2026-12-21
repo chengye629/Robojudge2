@@ -83,6 +83,17 @@ fieldset:disabled{opacity:.68}
 .option:hover span{border-color:#9badcc}
 .option:has(input:disabled){cursor:not-allowed}
 .option input:disabled+span{opacity:.52;border-color:var(--line)}
+.diagnostics{margin:14px 0}
+.diagnostics-heading{display:flex;align-items:baseline;justify-content:space-between;gap:6px 12px;flex-wrap:wrap}
+.diagnostics-heading p,.diagnostic-row p,.rating-summary{color:var(--muted);font-size:.82rem}
+.diagnostic-row{display:grid;align-items:center;grid-template-columns:minmax(0,1fr) auto;gap:12px;padding:9px 0;border-top:1px solid var(--line)}
+.diagnostic-row strong{font-size:.875rem}
+.diagnostic-row p{margin-top:3px}
+.diagnostic-options{display:grid;grid-template-columns:repeat(3,36px);gap:5px}
+.diagnostic-options .option span{min-height:32px}
+.score-context{display:flex;align-items:center;gap:12px;margin-top:8px}
+.score-context img{width:108px;aspect-ratio:16/9;object-fit:contain;border-radius:6px;background:#1c2637}
+.score-context .context{margin:0}
 .stage-hint{margin-bottom:10px}
 .anchor-details{font-size:.875rem;color:var(--muted);margin-bottom:10px}
 .anchor-details summary{cursor:pointer;color:var(--accent-dark)}

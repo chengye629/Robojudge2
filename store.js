@@ -1,6 +1,7 @@
-import { ROUND, TASKS, taskQueue } from "./rubric.js?v=7";
-import { t } from "./i18n.js?v=7";
-import { isQaTask, qaStatus } from "./qa.js?v=7";
+import { ROUND, TASKS, taskQueue, SCORE_RUBRIC, axisComplete } from "./rubric.js?v=8";
+import { t } from "./i18n.js?v=8";
+import { isQaTask, qaStatus } from "./qa.js?v=8";
+import { finished } from "./player.js?v=4";
 
 const KEY = "robot-annotation-demo-v1";
 const SESSION = "robot-annotation-demo-user";
@@ -127,10 +128,34 @@ export function updatePerson(id, field, next, reason) {
     throw new Error(t("未能保存人员操作，请重试。"));
   }
 }
+function canScore(task,assignment) {
+  return task?.type==="score" && task.episodes.every(episode=>
+    episode.views.every(view=>finished(assignment.watches[view.id])));
+}
+export function confirmPhysics(assignment) {
+  const task=TASKS.find(item=>item.id===assignment.taskId);
+  if(!canScore(task,assignment) || !axisComplete(task.questions[0],assignment.answers.physics)){
+    throw new Error(t("无法保存当前评分。"));
+  }
+  const previousLock=assignment.physicsLocked;
+  const previousRubric=assignment.scoreRubric;
+  assignment.physicsLocked=true;
+  assignment.scoreRubric=SCORE_RUBRIC;
+  if(!persist()){
+    assignment.physicsLocked=previousLock;
+    assignment.scoreRubric=previousRubric;
+    throw new Error(t("无法保存当前评分。"));
+  }
+}
 export function finish(assignment,status) {
   const task=TASKS.find(item=>item.id===assignment.taskId);
   if(status==="submitted" && isQaTask(task) && !qaStatus(task,assignment).ready){
     throw new Error(t("请看完视频，补齐答案、证据和理由。"));
+  }
+  if(status==="submitted" && task?.type==="score" &&
+    (!canScore(task,assignment) || !assignment.physicsLocked || assignment.scoreRubric!==SCORE_RUBRIC ||
+      !task.questions.every(q=>axisComplete(q,assignment.answers[q.id])))){
+    throw new Error(t("请确认物理评分，并填齐两组评分和理由。"));
   }
   const before={...assignment};
   assignment.status=status;

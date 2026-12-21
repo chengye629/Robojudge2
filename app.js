@@ -1,12 +1,12 @@
-import { t as msg, languagePicker, bindLanguagePicker, localeURL, demoName } from "./i18n.js?v=7";
-import { isQaTask, qaStatus } from "./qa.js?v=7";
-import { qaEvidenceMarkup, qaFlowMarkup, bindQaEvidence } from "./qa-fields.js?v=7";
+import { t as msg, languagePicker, bindLanguagePicker, localeURL, demoName } from "./i18n.js?v=8";
+import { isQaTask, qaStatus } from "./qa.js?v=8";
+import { qaEvidenceMarkup, qaFlowMarkup, bindQaEvidence } from "./qa-fields.js?v=8";
 
 (async function setup() {
-  const s = await import("./store.js?v=7");
-  const { ROUND, TASKS, TRAINING, types, taskQueue, questionOptions, issueCategories, issueText } = await import("./rubric.js?v=7");
+  const s = await import("./store.js?v=8");
+  const { ROUND, TASKS, TRAINING, types, taskQueue, questionOptions, issueCategories, issueText, SCORE_RUBRIC, SUBSCORE_OPTIONS, axisComplete, missingSubscores, subscoreSummary } = await import("./rubric.js?v=8");
   const { attachPlayer, finished, mediaCard } = await import("./player.js?v=4");
-  const { adminUI } = await import("./admin.js?v=7");
+  const { adminUI } = await import("./admin.js?v=8");
   const app = document.querySelector("#app");
   document.querySelector(".skiplink").textContent=msg("跳到内容");
   const modal = document.querySelector("#modal");
@@ -122,13 +122,22 @@ import { qaEvidenceMarkup, qaFlowMarkup, bindQaEvidence } from "./qa-fields.js?v
     const choices = questionOptions(q,assignment.order);
     const qa=q.kind==="qa";
     const episodes=assignment.order.map((id,index)=>({episode:task.episodes.find(ep=>ep.id===id),index}));
+    const diagnostics=q.diagnostics?`<div class="diagnostics"><div class="diagnostics-heading">
+      <h3 class="label">${msg("分项评分")}</h3>
+      <p>${SUBSCORE_OPTIONS.map(o=>o.value+" "+esc(o.label)).join(" · ")}</p></div>
+      ${q.diagnostics.map(item=>`<div class="diagnostic-row" role="radiogroup" aria-labelledby="d-${item.id}" aria-describedby="hint-${item.id}">
+        <div><strong id="d-${item.id}">${esc(item.label)}</strong><p id="hint-${item.id}">${esc(item.criterion)}</p></div>
+        <div class="diagnostic-options">${SUBSCORE_OPTIONS.map(o=>`<label class="option"><input type="radio" name="sub-${q.id}-${item.id}" data-axis="${q.id}" data-subscore="${item.id}" value="${o.value}" aria-label="${esc(o.value+" "+o.label)}" ${o.value===answer.subscores?.[item.id]?"checked":""}><span aria-hidden="true"><strong>${o.value}</strong></span></label>`).join("")}</div>
+      </div>`).join("")}</div>`:"";
+    const reasonHint=qa?"写出你看到什么，为什么能支持你的答案。":q.diagnostics?"写出支持三项判断的画面。":"写清哪个东西、发生了什么";
     return `<section class="panel question"><div class="question-title"><h2 id="q-${q.id}">${esc(q.label)}</h2></div>
       <p class="criterion">${esc(q.criterion)}</p><p class="rule stage-hint" data-stage-hint="${q.id}" hidden></p><fieldset data-question="${q.id}" aria-labelledby="q-${q.id}" disabled>
-      ${qa?`<h3 class="qa-label">${msg("选一个答案")}</h3>`:""}
+      ${qa?`<h3 class="qa-label">${msg("选一个答案")}</h3>`:q.diagnostics?`<div class="diagnostics-heading"><h3 class="label">${msg("总分")}</h3><p>${msg("总分单独判断。")}</p></div>`:""}
       <div class="options ${qa?"qa-options":""}" style="--cols:${choices.length}">${choices.map(o=>`<label class="option"><input type="radio" name="pick-${q.id}" data-answer="${q.id}" value="${esc(o.value)}" ${String(o.value)===String(answer.value)?"checked":""}><span>${Number.isInteger(o.value)?`<strong>${o.value}</strong>`:""}${esc(o.label)}</span></label>`).join("")}</div>
       ${Number.isInteger(choices[0]?.value)?`<details class="anchor-details"><summary>${msg("每档判定说明")}</summary><dl>${choices.map(o=>`<dt>${o.value} ${msg("分")}</dt><dd>${esc(o.detail)}</dd>`).join("")}</dl></details>`:""}
+      ${diagnostics}
       ${qa?qaEvidenceMarkup(q,answer,episodes,index=>videoLabel(index,task),esc):""}
-      <label class="label" for="reason-${q.id}">${msg(qa?"为什么选这个答案？":"理由")}</label><textarea id="reason-${q.id}" data-reason="${q.id}" spellcheck="false" maxlength="800" placeholder="${msg(qa?"写出你看到什么，为什么能支持你的答案。":"写清哪个东西、发生了什么")}">${esc(answer.reason)}</textarea>
+      <label class="label" for="reason-${q.id}">${msg(qa?"为什么选这个答案？":"理由")}</label><textarea id="reason-${q.id}" data-reason="${q.id}" spellcheck="false" maxlength="800" placeholder="${msg(reasonHint)}">${esc(answer.reason)}</textarea>
       ${qa?"":`<div class="cue-row">${task.type==="compare"?`<select data-cue-source="${q.id}" aria-label="${msg("证据视频")}">${assignment.order.map((id,i)=>`<option value="${id}">${videoLabel(i,task)}</option>`).join("")}</select>`:""}
       <button class="btn quiet tiny" type="button" data-capture="${q.id}">${msg("标记当前片段")}</button><button class="btn quiet tiny" type="button" data-preview="${q.id}" ${answer.cue?"":"hidden"}>${answer.cue?cueLabel(answer.cue,assignment,task):""}</button>
       <button class="btn quiet tiny" type="button" data-clear-cue="${q.id}" ${answer.cue?"":"hidden"}>${msg("移除证据")}</button>
@@ -138,16 +147,21 @@ import { qaEvidenceMarkup, qaFlowMarkup, bindQaEvidence } from "./qa-fields.js?v
   function work(task, assignment){
     const host = $("#main"), training = task.type==="training";
     const order = assignment.order.map(id=>task.episodes.find(e=>e.id===id));
-    const first = task.type==="score" && !assignment.physicsLocked;
+    const scored=task.type==="score";
+    const physics=task.questions.find(q=>q.id==="physics");
+    const first=scored && (!assignment.physicsLocked || assignment.scoreRubric!==SCORE_RUBRIC ||
+      !axisComplete(physics,assignment.answers.physics));
     const qa=isQaTask(task);
     const person = s.personFor(user);
     const queue=taskQueue(task);
     const completed = s.personal(user).filter(a=>a.status==="submitted"&&taskQueue(TASKS.find(t=>t.id===a.taskId))===queue).length;
-    const required = first ? ["physics"] : task.questions.map(q=>q.id);
+    const required = first ? [physics] : task.questions;
     const allViews = order.flatMap(ep=>ep.views);
     const watched = () => allViews.every(v=>finished(assignment.watches[v.id]));
-    const missing = () => qa?!qaStatus(task,assignment).ready:
-      required.some(id=>assignment.answers[id]?.value==null || !assignment.answers[id]?.reason?.trim());
+    const missing = () => qa?!qaStatus(task,assignment).ready:required.some(q=>{
+      const answer=assignment.answers[q.id];
+      return scored?!axisComplete(q,answer):answer?.value==null || !answer?.reason?.trim();
+    });
     const sortedQuestions = task.questions.filter(q=>task.type!=="score" || first&&q.id==="physics" || !first&&q.id==="instruction");
     const watchLabel = task.type==="compare"?msg("每局视频"):task.type==="stages"?msg("两个固定视角"):msg("视频");
     host.innerHTML = heading(training?msg("演示练习"):types[queue],"",`<div class="page-meta">${training?guideLinks():badge(task.id)+badge(msg("已交 ")+completed+msg(" 题"))}${!training&&!qa?button(msg("QA 示例"),"qa"):""}${button(msg("报告问题"),"report")}</div>`)
@@ -155,11 +169,13 @@ import { qaEvidenceMarkup, qaFlowMarkup, bindQaEvidence } from "./qa-fields.js?v
       <div class="media-grid ${order.length>1?"double":""}">${order.map((ep,i)=>mediaCard(ep,videoLabel(i,task),esc)).join("")}</div>
       <div id="watch-note" class="rule"></div></div><div class="question-stack">
       ${training?`<div class="rule">${context(task)}</div>`:""}
-      ${task.type==="score"&&!first?`<div class="panel locked"><strong>${msg("物理合理性 ·")} ${esc(assignment.answers.physics.value)} ${msg("分")}</strong><span class="secondary">${msg("已确认")}</span>${context(task)}</div>`:""}
+      ${scored&&!first?`<div class="panel locked"><strong>${msg("物理合理性 ·")} ${esc(assignment.answers.physics.value)} ${msg("分")}</strong>
+      <p class="rating-summary">${esc(subscoreSummary(physics,assignment.answers.physics))}</p>
+      <div class="score-context"><img src="./media/${esc(order[0].views[0].id)}.jpg" alt="${msg("对照首帧")}">${context(task)}</div></div>`:""}
       ${task.type==="stages"?`<div class="panel pad"><h2>${msg("按步骤判断")}</h2>${context(task)}<p class="secondary">${msg("做了但没做成，选「失败」。没做到这一步，选「不适用」。")}</p></div>`:""}
       ${qa?`<div class="panel pad">${qaFlowMarkup()}${task.type==="compare"?"":context(task)}</div>`:""}
       ${sortedQuestions.map(q=>question(q,assignment,task)).join("")}
-      ${first?`<div class="panel locked"><strong>${msg("指令完成度")}</strong><span class="secondary">${msg("确认物理评分后查看指令。")}</span></div>`:""}
+      ${first?`<div class="panel locked"><strong>${msg("指令完成度")}</strong><span class="secondary">${msg("确认物理评分后，查看指令和首帧。")}</span></div>`:""}
       <div class="panel final-bar"><div><span id="requirements"></span><small id="saved">${msg("草稿保存在本浏览器")}</small></div><button type="button" id="submit" class="btn primary" disabled>${training?msg("提交练习"):first?msg("确认物理评分"):msg("提交并继续")}</button></div>
       <p class="error" role="alert" id="task-error" hidden></p></div></div>`;
     let updateQa=()=>{};
@@ -190,13 +206,15 @@ import { qaEvidenceMarkup, qaFlowMarkup, bindQaEvidence } from "./qa-fields.js?v
         const complete=stages.every(value=>value==="success");
         stageChoices("overall",stages.every(Boolean)?[complete?"success":"failed"]:null);
       }
-      const choiceCount=required.filter(id=>assignment.answers[id]?.value==null).length;
-      const reasonCount=required.filter(id=>!assignment.answers[id]?.reason?.trim()).length;
+      const choiceCount=sortedQuestions.filter(q=>assignment.answers[q.id]?.value==null).length;
+      const reasonCount=sortedQuestions.filter(q=>!assignment.answers[q.id]?.reason?.trim()).length;
+      const subscoreCount=sortedQuestions.reduce((count,q)=>count+missingSubscores(q,assignment.answers[q.id]),0);
       const status=qa?qaStatus(task,assignment):null;
       const missingEvidence=status?.answers.reduce((sum,result)=>sum+result.missingEvidence,0)??0;
       if(status)updateQa(status);
       $("#requirements").textContent=!ready?msg("先看完")+watchLabel:([
         choiceCount?choiceCount+msg(" 题没选"):"",
+        subscoreCount?subscoreCount+msg(" 项小分未选"):"",
         missingEvidence?msg("还差证据片段")+" "+missingEvidence:"",
         reasonCount?reasonCount+msg(" 条理由没写"):""
       ].filter(Boolean).join(" · ")||msg("可以提交"));
@@ -224,6 +242,12 @@ import { qaEvidenceMarkup, qaFlowMarkup, bindQaEvidence } from "./qa-fields.js?v
     function answer(id){return assignment.answers[id] ??= {};}
     host.querySelectorAll("[data-answer]").forEach(node=>node.onchange=()=>{
       answer(node.dataset.answer).value=node.value;save();
+    });
+    host.querySelectorAll("[data-subscore]").forEach(node=>node.onchange=()=>{
+      const axis=answer(node.dataset.axis);
+      axis.subscores??={};
+      axis.subscores[node.dataset.subscore]=Number(node.value);
+      save();
     });
     host.querySelectorAll("[data-reason]").forEach(node=>node.oninput=()=>{
       answer(node.dataset.reason).reason=node.value;save();
@@ -260,8 +284,8 @@ import { qaEvidenceMarkup, qaFlowMarkup, bindQaEvidence } from "./qa-fields.js?v
         fault(msg("任务当前不可提交，草稿已保留。"));return;
       }
       if(first){
-        assignment.physicsLocked=true;
-        if(!s.persist()){delete assignment.physicsLocked;fault(msg("无法保存当前评分。"));return;}
+        try{s.confirmPhysics(assignment);}
+        catch(error){fault(error.message);return;}
         render();return;
       }
       if(task.type==="stages"){
@@ -324,9 +348,11 @@ import { qaEvidenceMarkup, qaFlowMarkup, bindQaEvidence } from "./qa-fields.js?v
         navigate(queue);return;
       }
       const votes=t.questions.map(q=>{
-        const value=a.answers[q.id]?.value;
-        const choice=questionOptions(q,a.order).find(v=>String(v.value)===String(value));
-        return choice?`<li><strong>${esc(q.label)} · ${esc(typeof choice.value==="number"?choice.value+msg(" 分"):choice.label)}</strong><p>${esc(a.answers[q.id].reason)}</p></li>`:"";
+        const answer=a.answers[q.id];
+        const choice=questionOptions(q,a.order).find(v=>String(v.value)===String(answer?.value));
+        const summary=subscoreSummary(q,answer);
+        return choice?`<li><strong>${esc(q.label)} · ${esc(typeof choice.value==="number"?choice.value+msg(" 分"):choice.label)}</strong>
+          ${summary?`<p class="rating-summary">${esc(summary)}</p>`:""}<p>${esc(answer.reason)}</p></li>`:"";
       }).join("");
       showDialog(a.taskId,`<div class="person-detail">${a.report?`<p>${esc(issueText(a))}</p>`:""}<ul class="box-list">${votes}</ul></div>`);
     });

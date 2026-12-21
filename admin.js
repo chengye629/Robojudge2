@@ -1,8 +1,8 @@
-import { t as msg, language, demoName } from "./i18n.js?v=7";
+import { t as msg, language, demoName } from "./i18n.js?v=8";
 
-import { agreement } from "./agreement.js?v=7";
-import { issueText, taskQueue, questionOptions } from "./rubric.js?v=7";
-import { isQaTask, qaStatus } from "./qa.js?v=7";
+import { agreement } from "./agreement.js?v=8";
+import { issueText, taskQueue, questionOptions, SCORE_RUBRIC, subscoreSummary } from "./rubric.js?v=8";
+import { isQaTask, qaStatus } from "./qa.js?v=8";
 
 export function adminUI({ s, esc, badge, button, heading, showDialog, notify, render, TASKS, types, ROUND, mediaCard, inspectMedia }) {
   const labels = { active: msg("可领题"), paused: msg("暂停领题"), passed: msg("已通过"), pending: msg("未做练习"), clear: msg("正常"), flagged: msg("待核实"), excluded: msg("已剔除") };
@@ -112,7 +112,8 @@ export function adminUI({ s, esc, badge, button, heading, showDialog, notify, re
       const q=t.questions.find(x=>x.id===key);
       const option=q&&questionOptions(q,a.order).find(x=>String(x.value)===String(answer.value))?.label;
       const episodeIndex=a.order.indexOf(answer.value);
-      const result=option ?? (episodeIndex>=0?msg("视频 ")+String.fromCharCode(65+episodeIndex):answer.value==="tie"?msg("并列"):answer.value);
+      const summary=subscoreSummary(q,answer);
+      const result=q?.diagnostics?String(answer.value)+" "+msg("分")+(a.scoreRubric===SCORE_RUBRIC && option?" · "+option:""):option ?? (episodeIndex>=0?msg("视频 ")+String.fromCharCode(65+episodeIndex):answer.value==="tie"?msg("并列"):answer.value);
       const evidence=a.order.map(episodeId=>answer.evidence?.[episodeId]).filter(clip=>
         clip && Number.isFinite(clip.start) && Number.isFinite(clip.end) && clip.end>clip.start);
       const replay=evidence.map(clip=>{
@@ -120,7 +121,7 @@ export function adminUI({ s, esc, badge, button, heading, showDialog, notify, re
         const range=clip.mode==="whole"?msg("整段"):`${clip.start.toFixed(1)}–${clip.end.toFixed(1)} ${msg("秒")}`;
         return `<button type="button" class="btn quiet tiny" data-evidence-question="${esc(key)}" data-evidence-episode="${esc(clip.episodeId)}">${esc(label+range)}</button>`;
       }).join("");
-      return `<li><strong>${esc(q?.label??key)}${answer.value!=null?" · "+esc(result):""}</strong><p>${esc(answer.reason||msg("尚未填写理由"))}</p>${replay}${answer.cue?`<button type="button" class="btn quiet tiny" data-record-cue="${esc(key)}">${msg("回放")} ${answer.cue.start.toFixed(1)}–${answer.cue.end.toFixed(1)} ${msg("秒")}</button>`:""}</li>`;
+      return `<li><strong>${esc(q?.label??key)}${answer.value!=null?" · "+esc(result):""}</strong>${summary?`<p class="rating-summary">${esc(summary)}</p>`:""}<p>${esc(answer.reason||msg("尚未填写理由"))}</p>${replay}${answer.cue?`<button type="button" class="btn quiet tiny" data-record-cue="${esc(key)}">${msg("回放")} ${answer.cue.start.toFixed(1)}–${answer.cue.end.toFixed(1)} ${msg("秒")}</button>`:""}</li>`;
     });
     const episodes=a.order.map((key,index)=>({episode:t.episodes.find(ep=>ep.id===key),label:t.type==="compare"?msg("视频 ")+String.fromCharCode(65+index):msg("视频")}));
     const watched=episodes.flatMap(({episode,label})=>episode.views.map(view=>{
@@ -128,7 +129,7 @@ export function adminUI({ s, esc, badge, button, heading, showDialog, notify, re
       const ranges=v?.ranges?.map(([lo,hi])=>lo.toFixed(1)+"–"+hi.toFixed(1)+msg(" 秒")).join("、") || msg("未记录播放区间");
       return `<li>${esc(label+" · "+view.label)} ${msg("· 播放")} ${v?.plays??0} ${msg("次 ·")} ${ranges}</li>`;
     }));
-    const modal=showDialog(demoName(s.personFor(id))+" · "+taskId,`<div class="person-detail"><div class="action-row">${button(backLabel,"back","")} ${badge(rowStatus[a.status],a.status==="submitted"?"ok":"")}</div>
+    const modal=showDialog(demoName(s.personFor(id))+" · "+taskId,`<div class="person-detail"><div class="action-row">${button(backLabel,"back","")} ${badge(rowStatus[a.status],a.status==="submitted"?"ok":"")}${t.type==="score"&&a.status==="submitted"&&a.scoreRubric!==SCORE_RUBRIC?badge(msg("旧版量表")):""}</div>
       ${a.report?`<p class="rule warn">${esc(issueText(a))}</p>`:""}<div class="review-grid">
       <div class="stack">${episodes.map(({episode,label})=>mediaCard(episode,label,esc,true)).join("")}</div>
       <div class="stack"><div><h3>${msg("提交内容")}</h3><ul class="box-list">${votes.join("")||msg("<li>尚未填写。</li>")}</ul></div>
@@ -212,15 +213,19 @@ export function adminUI({ s, esc, badge, button, heading, showDialog, notify, re
     const rows=s.accepted(task.id);
     if(rows.length<ROUND.target) return msg("待补齐");
     const qaQuestion=task.questions.find(q=>q.kind==="qa");
-    const answers=task.type==="score"&&!qaQuestion
-      ? task.questions.map(q=>rows.map(a=>Number(a.answers[q.id]?.value)).filter(Number.isFinite).sort((a,b)=>a-b))
-      : [rows.map(a=>a.answers[qaQuestion?.id??(task.type==="compare"?"preference":"overall")]?.value).filter(Boolean)];
-    if(answers.some(a=>a.length<ROUND.target)) return msg("待核实");
-    if(task.type==="score"&&!qaQuestion){
+    if(task.type==="score"){
+      const current=rows.filter(a=>a.scoreRubric===SCORE_RUBRIC);
+      const comparable=current.length?current:rows;
+      if(comparable.length<ROUND.target)return msg("同一量表达到 3 份后再汇总");
+      const answers=task.questions.map(q=>comparable.map(a=>Number(a.answers[q.id]?.value)).filter(Number.isFinite).sort((a,b)=>a-b));
+      if(answers.some(values=>values.length<ROUND.target))return msg("待核实");
       const medians=answers.map(values=>(values[Math.floor((values.length-1)/2)]+values[Math.floor(values.length/2)])/2);
-      return msg("物理 ")+medians[0]+msg(" · 指令 ")+medians[1];
+      const result=msg("物理 ")+medians[0]+msg(" · 指令 ")+medians[1];
+      return current.length?result:msg("旧版量表")+" · "+result;
     }
-    const values=answers[0], counts={};
+    const values=rows.map(a=>a.answers[qaQuestion?.id??(task.type==="compare"?"preference":"overall")]?.value).filter(Boolean);
+    if(values.length<ROUND.target)return msg("待核实");
+    const counts={};
     for(const value of values) counts[value]=(counts[value]??0)+1;
     const winner=Object.keys(counts).find(k=>counts[k]>values.length/2);
     if(!winner) return msg("无多数 · 待裁决");

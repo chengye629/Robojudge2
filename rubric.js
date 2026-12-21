@@ -1,4 +1,4 @@
-import { t as msg } from "./i18n.js?v=7";
+import { t as msg } from "./i18n.js?v=8";
 
 export const ROUND = Object.freeze({ id: "pilot-01", version: "rubric-1", title: msg("Robojudge2 试跑"), target: 3 });
 
@@ -11,31 +11,65 @@ export const taskQueue = task => ["stages","qa"].includes(task?.type)?"score":ta
 
 const options = (rows) => rows.map(([value, label, detail]) => ({ value, label, detail }));
 
+export const SCORE_RUBRIC = "robojudge-pa-ia-v1";
+export const SUBSCORE_OPTIONS = [
+  {value:0, label:msg("不符合")},
+  {value:1, label:msg("部分符合")},
+  {value:2, label:msg("符合")}
+];
+const diagnostics = (rows) => rows.map(([id, label, criterion]) => ({ id, label, criterion }));
+
 const physical = {
   id: "physics",
   label: msg("物理合理性"),
-  criterion: msg("看动作和接触。留意物体有没有穿过去、突然消失或跳到另一处。"),
+  criterion: msg("只看视频，判断操作主体、场景和物体、接触与运动是否合理。"),
   options: options([
-    [1,msg("整段都不对"),msg("物体反复变形或跳位，主要动作都接不上。")],
-    [2,msg("关键动作不对"),msg("关键动作出现明显错误，如方块穿过夹爪或瞬间移位。")],
-    [3,msg("一处明显异常"),msg("某一小段明显不对，前后主要动作还看得懂。")],
-    [4,msg("只有小问题"),msg("能指出一点小异常，没影响抓取、搬运等主要动作。")],
-    [5,msg("没看到异常"),msg("画面里看得见的接触和运动都合理。")]
+    [1,msg("全程严重异常"),msg("严重的物理错误贯穿整段视频。")],
+    [2,msg("有严重异常"),msg("出现严重物理错误，例如抓取时夹爪明显穿过物体。")],
+    [3,msg("局部明显异常"),msg("部分片段有明显的物理异常。")],
+    [4,msg("仅有轻微异常"),msg("只有轻微的物理异常，例如夹爪边缘短暂变形，关键动作仍符合物理。")],
+    [5,msg("无可见异常"),msg("整段视频中没有可见的物理违规。")]
+  ]),
+  diagnostics: diagnostics([
+    ["agent_integrity",msg("操作主体完整性"),msg("手、机械臂或夹爪保持结构完整，没有明显变形或部件增减。")],
+    ["scene_object_consistency",msg("场景与物体一致性"),msg("背景和物体前后一致，没有闪烁、瞬移、变形或突然出现和消失。")],
+    ["interaction_realism",msg("交互真实性"),msg("抓取有接触和支撑，无穿透，物体运动符合重力和惯性。")]
   ])
 };
 
 const goal = {
   id: "instruction",
   label: msg("指令完成度"),
-  criterion: msg("看东西拿对没有，最后有没有放到指定位置。"),
+  criterion: msg("对照指令和视频首帧，核对操作主体、目标物体和最终结果。"),
   options: options([
     [1,msg("没做这件事"),msg("没开始做指令里的事，或完全做了别的事。")],
-    [2,msg("做错了"),msg("动手了，但拿错东西或做错关键一步。")],
-    [3,msg("做到一半"),msg("做对了前一部分，最后没达到要求。")],
+    [2,msg("重大偏差"),msg("做了相关动作，但用错物体或明显偏离指令。")],
+    [3,msg("部分完成"),msg("只完成了一部分要求。")],
     [4,msg("差一个小细节"),msg("主要目标做到了，只漏了非关键要求。")],
     [5,msg("做成了"),msg("东西、动作和最后状态都符合指令。")]
+  ]),
+  diagnostics: diagnostics([
+    ["agent_match",msg("操作主体匹配"),msg("执行动作的是视频首帧中的同一只手或机械臂。")],
+    ["object_correctness",msg("目标物体正确"),msg("实际操作了指令指定的物体。")],
+    ["goal_completion",msg("目标达成"),msg("片尾能看到指令要求的最终状态。")]
   ])
 };
+
+export function missingSubscores(question, answer) {
+  return (question.diagnostics??[]).filter(item=>
+    !SUBSCORE_OPTIONS.some(option=>option.value===answer?.subscores?.[item.id])).length;
+}
+
+export function axisComplete(question, answer) {
+  return question.options.some(option=>String(option.value)===String(answer?.value)) &&
+    Boolean(answer?.reason?.trim()) && missingSubscores(question,answer)===0;
+}
+
+export function subscoreSummary(question, answer) {
+  return (question?.diagnostics??[]).filter(item=>
+    SUBSCORE_OPTIONS.some(option=>option.value===answer?.subscores?.[item.id]))
+    .map(item=>item.label+" "+answer.subscores[item.id]).join(" · ");
+}
 
 const stageOptions = options([
   ["success",msg("成功"),msg("这一步做成了。")],
