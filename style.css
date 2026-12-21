@@ -9,6 +9,9 @@ a{color:var(--accent-dark);text-underline-offset:3px}
 [hidden]{display:none!important}
 .skiplink{position:absolute;left:14px;top:10px;transform:translateY(-180%);z-index:5;padding:8px;background:white}
 .skiplink:focus{transform:none}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.language-picker select{font-size:.85rem;width:auto;min-width:91px;padding:5px 7px}
+.material-placeholder{max-width:680px}
 h1,h2,h3,p,ul,ol{margin:0}
 h1{font-size:1.67rem;line-height:1.25;letter-spacing:-.02em}
 h2{font-size:1.16rem;line-height:1.4}
@@ -22,8 +25,9 @@ strong{font-weight:675}
 .brand{display:flex;align-items:center;gap:10px;font-weight:720;white-space:nowrap}
 .mark{display:grid;place-items:center;width:30px;height:30px;border-radius:8px;background:var(--accent);color:white}
 .mark svg{width:20px;height:20px}
-.nav{display:flex;align-items:stretch;gap:1px;align-self:stretch}
+.nav{display:flex;align-items:stretch;gap:1px;align-self:stretch;min-width:0;overflow-x:auto}
 .nav button{border:0;border-bottom:2px solid transparent;border-radius:0;background:none;color:var(--muted);font-size:.9rem;padding:0 12px;white-space:nowrap}
+.nav button{flex-shrink:0}
 .nav button:hover,.nav button[aria-current="page"]{color:var(--accent-dark);background:#f8faff}
 .nav button[aria-current="page"]{border-bottom-color:var(--accent)}
 .account{margin-left:auto;display:flex;align-items:center;gap:12px;white-space:nowrap;font-size:.875rem}

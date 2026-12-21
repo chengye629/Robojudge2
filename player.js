@@ -1,3 +1,5 @@
+import { t as msg } from "./i18n.js?v=4";
+
 const clamp = (n,min,max)=>Math.max(min,Math.min(max,n));
 const stamp = (n) => {
   const seconds=Math.max(0,Math.floor(n||0));
@@ -28,12 +30,12 @@ export function finished(view) {
 
 export function mediaCard(episode, label, esc, reviewing=false) {
   return `<section class="panel media-panel" data-episode="${episode.id}">
-  <div class="media-top"><strong>${esc(label)}${episode.views.length>1?" · 同步视角":""}</strong><span data-watched class="badge" ${reviewing?"hidden":""}>待观看</span></div>
+  <div class="media-top"><strong>${esc(label)}${episode.views.length>1?msg(" · 同步视角"):""}</strong><span data-watched class="badge" ${reviewing?"hidden":""}>${msg("待观看")}</span></div>
   <div class="${episode.views.length>1?"paired":""}">${episode.views.map(asset=>`<div class="media-box"><video src="./media/${asset.id}.webm" poster="./media/${asset.id}.jpg" preload="auto" muted playsinline aria-label="${esc(label+" "+asset.label)}"></video>${episode.views.length>1?`<span class="angle">${esc(asset.label)}</span>`:""}</div>`).join("")}</div>
-  <div class="toolbar"><button type="button" data-play class="btn tiny">播放</button><div class="track"><input class="timeline" type="range" min="0" max="6" step=".05" value="0" aria-label="${esc(label)}进度" data-seek></div><small class="metric" data-time>00:00 / 00:06</small></div>
+  <div class="toolbar"><button type="button" data-play class="btn tiny">${msg("播放")}</button><div class="track"><input class="timeline" type="range" min="0" max="6" step=".05" value="0" aria-label="${esc(label)}${msg("进度")}" data-seek></div><small class="metric" data-time>00:00 / 00:06</small></div>
   <div class="toolbar player-tools">
-    <div class="inline"><button type="button" class="btn tiny" data-step="-0.5" aria-label="退后 0.5 秒">−0.5 秒</button><button type="button" class="btn tiny" data-step="0.5" aria-label="前进 0.5 秒">+0.5 秒</button></div>
-    <small class="metric" data-plays ${reviewing?"hidden":""}>播放 0 次</small>
+    <div class="inline"><button type="button" class="btn tiny" data-step="-0.5" aria-label="${msg("退后 0.5 秒")}">${msg("−0.5 秒")}</button><button type="button" class="btn tiny" data-step="0.5" aria-label="${msg("前进 0.5 秒")}">${msg("+0.5 秒")}</button></div>
+    <small class="metric" data-plays ${reviewing?"hidden":""}>${msg("播放 0 次")}</small>
   </div></section>`;
 }
 
@@ -71,18 +73,18 @@ export function attachPlayer(host, episode, label, watches, onChange, announce, 
     const all=episode.views.every(view=>finished(watches[view.id]));
     const min=Math.min(...episode.views.map(view=>watchPercent(watches[view.id])));
     if(!failed){
-      status.textContent=all?"已看完":(min>0?("已看 "+Math.min(99,Math.floor(min))+"%"):"待观看");
+      status.textContent=all?msg("已看完"):(min>0?(msg("已看 ")+Math.min(99,Math.floor(min))+"%"):msg("待观看"));
       status.className="badge "+(all?"ok":"");
     }
     counter.textContent=episode.views.length===1
-      ? "播放 "+(watches[episode.views[0].id]?.plays??0)+" 次"
-      : episode.views.map(view=>view.label+" "+(watches[view.id]?.plays??0)+" 次").join(" · ");
+      ? msg("播放 ")+(watches[episode.views[0].id]?.plays??0)+msg(" 次")
+      : episode.views.map(view=>view.label+" "+(watches[view.id]?.plays??0)+msg(" 次")).join(" · ");
     if(Number.isFinite(master.duration)){
       seek.max=String(master.duration);
       if(!seek.matches(":active")) seek.value=String(master.currentTime);
       time.textContent=stamp(master.currentTime)+" / "+stamp(master.duration);
     }
-    play.textContent=master.paused?"播放":"暂停";
+    play.textContent=master.paused?msg("播放"):msg("暂停");
     if(notify || performance.now()-lastPersist>750){
       lastPersist=performance.now();onChange();
     }
@@ -101,14 +103,14 @@ export function attachPlayer(host, episode, label, watches, onChange, announce, 
 
   async function begin() {
     if(videos.some(video=>video.readyState<2)){
-      announce("视频正在加载，请稍后播放。");
+      announce(msg("视频正在加载，请稍后播放。"));
       return;
     }
     if(master.ended || master.duration-master.currentTime<.04) jump(0);
     onPlay();
     pendingPlay=new Set(videos);
     try {await Promise.all(videos.map(video=>video.play()));}
-    catch {pause();announce("播放未开始，请再点一次播放。");}
+    catch {pause();announce(msg("播放未开始，请再点一次播放。"));}
   }
 
   on(play,"click",()=>{
@@ -140,8 +142,8 @@ export function attachPlayer(host, episode, label, watches, onChange, announce, 
     on(video,"pause",()=>harvest(true));
     on(video,"ended",()=>{if(video===master) pause();});
     on(video,"error",()=>{
-      failed=true;status.className="badge alert";status.textContent="视频加载失败";
-      play.disabled=true;announce(label+"加载失败，可在任务页报告问题。");
+      failed=true;status.className="badge alert";status.textContent=msg("视频加载失败");
+      play.disabled=true;announce(label+msg("加载失败，可在任务页报告问题。"));
     });
   });
 
@@ -169,7 +171,7 @@ export function attachPlayer(host, episode, label, watches, onChange, announce, 
     async preview(cue){
       pause();
       if(!Number.isFinite(master.duration)){
-        announce("视频正在加载，请稍后回放。");return;
+        announce(msg("视频正在加载，请稍后回放。"));return;
       }
       jump(cue.start);
       // A seek can briefly make a loaded clip unready on a slower connection.

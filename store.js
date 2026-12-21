@@ -1,4 +1,5 @@
-import { ROUND, TASKS } from "./rubric.js";
+import { ROUND, TASKS } from "./rubric.js?v=4";
+import { t } from "./i18n.js?v=4";
 
 const KEY = "robot-annotation-demo-v1";
 const SESSION = "robot-annotation-demo-user";
@@ -59,13 +60,13 @@ export function signIn(id) {sessionStorage.setItem(SESSION,id);}
 export function signOut() {sessionStorage.removeItem(SESSION);}
 export function register(name) {
   const display = name.trim();
-  if (!display || display.length > 30) throw new Error("昵称需要 1–30 个字符。");
+  if (!display || display.length > 30) throw new Error(t("昵称需要 1–30 个字符。"));
   if (display === admin.name || state.people.some(p=>p.name.toLowerCase()===display.toLowerCase())) {
-    throw new Error("已有同名账号，请登录或换一个昵称。");
+    throw new Error(t("已有同名账号，请登录或换一个昵称。"));
   }
   const person={id:newId(),name:display,training:"pending",status:"active",qc:"clear",createdAt:timestamp()};
   state.people.push(person);
-  if (!persist()) {state.people.pop();throw new Error("浏览器无法保存演示账号。");}
+  if (!persist()) {state.people.pop();throw new Error(t("浏览器无法保存演示账号。"));}
   signIn(person.id);
   return person;
 }
@@ -105,19 +106,19 @@ export function practice(id) {
 export function updatePerson(id, field, next, reason) {
   const person=personFor(id);
   const labels={active:"恢复领题",paused:"暂停领题",clear:"QC 恢复",flagged:"标记待核实",excluded:"QC 剔除"};
-  if (!person || !reason.trim() || !labels[next]) throw new Error("请写明操作依据。");
+  if (!person || !reason.trim() || !labels[next]) throw new Error(t("请写明操作依据。"));
   const previous=person[field];
-  if(previous===next)throw new Error("当前已经是该状态。");
+  if(previous===next)throw new Error(t("当前已经是该状态。"));
   person[field]=next;
   state.audits.push({userId:id,actor:admin.id,kind:labels[next],previous,next,reason:reason.trim(),createdAt:timestamp()});
   if(!persist()){
     state.audits.pop();person[field]=previous;
-    throw new Error("未能保存人员操作，请重试。");
+    throw new Error(t("未能保存人员操作，请重试。"));
   }
 }
 export function finish(assignment,status) {
   const before={...assignment};
   assignment.status=status;
   assignment.submittedAt=timestamp();
-  if (!persist()) {Object.assign(assignment,before);delete assignment.submittedAt;throw new Error("草稿未能保存，请保留当前页面。");}
+  if (!persist()) {Object.assign(assignment,before);delete assignment.submittedAt;throw new Error(t("草稿未能保存，请保留当前页面。"));}
 }
