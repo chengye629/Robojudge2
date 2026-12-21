@@ -1,14 +1,15 @@
 (async function setup() {
   const s = await import("./store.js?v=2");
-  const { ROUND, TASKS, TRAINING, types, questionOptions } = await import("./rubric.js");
+  const { ROUND, TASKS, TRAINING, types, questionOptions } = await import("./rubric.js?v=3");
   const { attachPlayer, finished, mediaCard } = await import("./player.js?v=2");
-  const { adminUI } = await import("./admin.js?v=2");
+  const { adminUI } = await import("./admin.js?v=3");
   const app = document.querySelector("#app");
   const modal = document.querySelector("#modal");
   const $ = selector => document.querySelector(selector);
   const esc = value => String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
   const badge = (label, kind="") => `<span class="badge ${kind}">${esc(label)}</span>`;
   const button = (label, action, kind="") => `<button type="button" class="btn ${kind}" data-action="${action}">${esc(label)}</button>`;
+  const guideLinks = () => `<div class="action-row"><a class="btn" href="./training.html" target="_blank" rel="noopener">看守则和例子</a><a class="btn" href="./robot-annotation-training.pdf" download>下载培训 PDF</a></div>`;
   const heading = (title, copy="", extra="") => `<div class="page-heading"><div><h1>${esc(title)}</h1>${copy?`<p class="secondary">${esc(copy)}</p>`:""}</div>${extra}</div>`;
   const videoLabel = (index, task) => task.type==="compare" ? "视频 "+String.fromCharCode(65+index) : "视频";
   const mobile = navigator.userAgentData?.mobile || /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints>1);
@@ -16,7 +17,7 @@
   if (!s.personFor(user) && user !== s.admin.id) user = null;
   const routeKey="robot-annotation-demo-view";
   const savedView=sessionStorage.getItem(routeKey);
-  const availableViews=user===s.admin.id?["people","rounds"]:[...Object.keys(types),"training","mine"];
+  const availableViews=user===s.admin.id?["people","rounds"]:[...Object.keys(types),"training","practice","mine"];
   let view=availableViews.includes(savedView)?savedView:
     user===s.admin.id?"people":s.personFor(user)?.training==="passed"?"score":"training";
 
@@ -58,7 +59,7 @@
       [["score",types.score],["compare",types.compare],["stages",types.stages],["training","培训"],["mine","我的记录"]];
     return `<header class="topbar"><div class="header-inner">
       <div class="brand"><span class="mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M5 5h14v14H5zM9 9h6v6H9zM2 9h3m-3 6h3m14-6h3m-3 6h3"/></svg></span>机器人视频标注</div>
-      ${person?`<nav class="nav" aria-label="主导航">${nav.map(([id,name])=>`<button type="button" data-view="${id}" ${view===id?'aria-current="page"':""}>${name}</button>`).join("")}</nav>
+      ${person?`<nav class="nav" aria-label="主导航">${nav.map(([id,name])=>`<button type="button" data-view="${id}" ${view===id||id==="training"&&view==="practice"?'aria-current="page"':""}>${name}</button>`).join("")}</nav>
       <div class="account"><span class="name">${esc(person.name)}</span>${button("退出","sign-out","quiet")}</div>`:'<div class="account"><span class="badge">演示版</span></div>'}</div></header>`;
   }
   function selectActor(id){
@@ -67,11 +68,11 @@
     navigate(id===s.admin.id ? "people" : s.personFor(id)?.training==="passed" ? "score" : "training");
   }
   function entry(){
-    $("#main").innerHTML = `<section class="hero"><h1>机器人视频标注</h1><p>查看执行过程，判断是否做到、是否合理，并记下画面依据。</p>
+    $("#main").innerHTML = `<section class="hero"><h1>机器人视频标注</h1>
       <div class="entry-grid">
         <div class="panel entry-card"><h2>标注员</h2><p>评分、视频比较和分阶段成败。</p><div class="action-row">${button("注册演示账号","register","primary")}${button("登录","login")}${button("快速体验","demo","quiet")}</div></div>
         <div class="panel entry-card"><h2>管理员</h2><p>查看全员进度、培训、QC 和任务覆盖。</p><div class="action-row">${button("体验管理员","admin","primary")}</div></div>
-      </div><p class="entry-note">演示记录保存在当前浏览器。请使用演示昵称。</p>
+      </div><div class="entry-guide">${guideLinks()}<p class="entry-note">演示记录只存在这台电脑的浏览器里。</p></div>
       <div class="panel entry-video"><img alt="桌面机械臂、彩色方块和托盘" src="./media/s01.jpg"></div></section>`;
     $("[data-action=register]").onclick = () => actorForm(true);
     $("[data-action=login]").onclick = () => actorForm(false);
@@ -112,7 +113,7 @@
       <p class="criterion">${esc(q.criterion)}</p><p class="rule stage-hint" data-stage-hint="${q.id}" hidden></p><fieldset data-question="${q.id}" aria-labelledby="q-${q.id}" disabled>
       <div class="options" style="--cols:${choices.length}">${choices.map(o=>`<label class="option"><input type="radio" name="pick-${q.id}" data-answer="${q.id}" value="${esc(o.value)}" ${String(o.value)===String(answer.value)?"checked":""}><span>${Number.isInteger(o.value)?`<strong>${o.value}</strong>`:""}${esc(o.label)}</span></label>`).join("")}</div>
       ${Number.isInteger(choices[0]?.value)?`<details class="anchor-details"><summary>每档判定说明</summary><dl>${choices.map(o=>`<dt>${o.value} 分</dt><dd>${esc(o.detail)}</dd>`).join("")}</dl></details>`:""}
-      <label class="label" for="reason-${q.id}">理由</label><textarea id="reason-${q.id}" data-reason="${q.id}" spellcheck="false" maxlength="800" placeholder="描述具体画面或动作依据">${esc(answer.reason)}</textarea>
+      <label class="label" for="reason-${q.id}">理由</label><textarea id="reason-${q.id}" data-reason="${q.id}" spellcheck="false" maxlength="800" placeholder="写清哪个东西、发生了什么">${esc(answer.reason)}</textarea>
       <div class="cue-row">${task.type==="compare"?`<select data-cue-source="${q.id}" aria-label="证据视频">${assignment.order.map((id,i)=>`<option value="${id}">${videoLabel(i,task)}</option>`).join("")}</select>`:""}
       <button class="btn quiet tiny" type="button" data-capture="${q.id}">标记当前片段</button><button class="btn quiet tiny" type="button" data-preview="${q.id}" ${answer.cue?"":"hidden"}>${answer.cue?cueLabel(answer.cue,assignment,task):""}</button>
       <button class="btn quiet tiny" type="button" data-clear-cue="${q.id}" ${answer.cue?"":"hidden"}>移除证据</button>
@@ -131,13 +132,13 @@
     const missing = () => required.some(id=>assignment.answers[id]?.value==null || !assignment.answers[id]?.reason?.trim());
     const sortedQuestions = task.questions.filter(q=>task.type!=="score" || first&&q.id==="physics" || !first&&q.id==="instruction");
     const watchLabel = task.type==="compare"?"每局视频":task.type==="stages"?"两个固定视角":"视频";
-    host.innerHTML = heading(training?"培训练习":types[task.type],"",`<div class="page-meta">${badge(training?"练习":task.id)}${training?"":badge("本题型已提交 "+completed)}${button("报告问题","report")}</div>`)
+    host.innerHTML = heading(training?"培训练习":types[task.type],"",`<div class="page-meta">${training?'<a class="btn" href="./training.html" target="_blank" rel="noopener">看守则</a>':badge(task.id)+badge("已交 "+completed+" 题")}${button("报告问题","report")}</div>`)
       + `<div class="layout"><div class="stack media-column">${task.type==="compare"?`<div class="panel pad">${context(task)}</div>`:""}
       <div class="media-grid ${order.length>1?"double":""}">${order.map((ep,i)=>mediaCard(ep,videoLabel(i,task),esc)).join("")}</div>
       <div id="watch-note" class="rule"></div></div><div class="question-stack">
-      ${training?`<div class="rule">每题写一句可观察的依据。阶段没开始时，选择「不适用」。${context(task)}</div>`:""}
+      ${training?`<div class="rule">${context(task)}</div>`:""}
       ${task.type==="score"&&!first?`<div class="panel locked"><strong>物理合理性 · ${esc(assignment.answers.physics.value)} 分</strong><span class="secondary">已确认</span>${context(task)}</div>`:""}
-      ${task.type==="stages"?`<div class="panel pad">${context(task)}<p class="secondary">尝试后失败选「失败」。没进入该阶段选「不适用」。</p></div>`:""}
+      ${task.type==="stages"?`<div class="panel pad">${context(task)}<p class="secondary">做了但没做成，选「失败」。没做到这一步，选「不适用」。</p></div>`:""}
       ${sortedQuestions.map(q=>question(q,assignment,task)).join("")}
       ${first?`<div class="panel locked"><strong>指令完成度</strong><span class="secondary">确认物理评分后查看指令。</span></div>`:""}
       <div class="panel final-bar"><div><span id="requirements"></span><small id="saved">草稿保存在本浏览器</small></div><button type="button" id="submit" class="btn primary" disabled>${training?"提交练习":first?"确认物理评分":"提交并继续"}</button></div>
@@ -158,12 +159,12 @@
     function gate(){
       const ready=watched();
       const notWatched=allViews.filter(v=>!finished(assignment.watches[v.id])).length;
-      $("#watch-note").textContent=ready?"全部已看完。":"还需看完 "+notWatched+" 个视频或视角。";
+      $("#watch-note").textContent=ready?"已看完":"还有 "+notWatched+" 路画面没看完。";
       host.querySelectorAll("fieldset[data-question]").forEach(f=>{f.disabled=!ready;});
       if(task.type==="stages"){
         for(const [id,previous] of [["move","grasp"],["release","move"]]){
           const prev=assignment.answers[previous]?.value;
-          stageChoices(id,prev && prev!=="success"?["na"]:null,prev && prev!=="success"?"前序未成功。未进入本阶段，选择「不适用」。":"");
+          stageChoices(id,prev && prev!=="success"?["na"]:null,prev && prev!=="success"?"上一步没做成，这一步选「不适用」。":"");
         }
         const stages=["grasp","move","release"].map(id=>assignment.answers[id]?.value);
         const complete=stages.every(value=>value==="success");
@@ -171,7 +172,7 @@
       }
       const choiceCount=required.filter(id=>assignment.answers[id]?.value==null).length;
       const reasonCount=required.filter(id=>!assignment.answers[id]?.reason?.trim()).length;
-      $("#requirements").textContent=!ready?"先看完"+watchLabel:([choiceCount?"待选 "+choiceCount+" 题":"",reasonCount?"待写 "+reasonCount+" 条理由":""].filter(Boolean).join(" · ")||"可以提交");
+      $("#requirements").textContent=!ready?"先看完"+watchLabel:([choiceCount?choiceCount+" 题没选":"",reasonCount?reasonCount+" 条理由没写":""].filter(Boolean).join(" · ")||"可以提交");
       $("#submit").disabled=!ready||missing();
     }
     function save(){
@@ -196,7 +197,7 @@
       const id=node.dataset.capture;
       const epId=host.querySelector(`[data-cue-source="${id}"]`)?.value??order[0].id;
       const cue=players.find(p=>p.id===epId).controller.evidence();
-      if(!cue||cue.end-cue.start<.1){notify("请先定位要引用的片段。");return;}
+      if(!cue||cue.end-cue.start<.1){notify("先把视频拖到想标的位置。");return;}
       answer(id).cue=cue;
       const preview=host.querySelector(`[data-preview="${id}"]`);
       preview.textContent=cueLabel(cue,assignment,task);
@@ -231,10 +232,10 @@
       if(task.type==="stages"){
         const {grasp,move,release,overall}=assignment.answers;
         if((grasp.value!=="success"&&move.value!=="na")||(move.value!=="success"&&release.value!=="na")){
-          fault("前序阶段未成功时，将未进入的后续阶段标为「不适用」。");return;
+          fault("没做到的后续步骤要选「不适用」。");return;
         }
         if((overall.value==="success")!==[grasp,move,release].every(a=>a.value==="success")){
-          fault("整局判断需要与三个必需阶段的结果一致。");return;
+          fault("三步都做成，整局才选「成功」。");return;
         }
       }
       if(training){
@@ -255,7 +256,7 @@
         event.preventDefault();
         const data=new FormData(event.currentTarget), reason=String(data.get("reason")).trim();
         if(!reason){notify("请写一句说明。");return;}
-        if(training){pane.close();notify("练习未完成。请重新加载视频或联系管理员。");return;}
+      if(training){pane.close();notify("练习视频打不开时，刷新页面再试。");return;}
         assignment.report=String(data.get("category"))+"："+reason;
         try{s.finish(assignment,"issue");pane.close();render();notify("问题已记录。");}
         catch(error){notify(error.message);}
@@ -264,10 +265,11 @@
   }
 
   function training(person){
-    if(person.training==="passed"){
-      $("#main").innerHTML=heading("培训","",badge("已通过","ok"))+`<div class="panel pad stack"><h2>作答规则</h2><ol class="stack" style="padding-left:22px"><li>完整看完每局和必看视角。</li><li>物理和指令分别判断。每道题写可观察的理由。</li><li>阶段未进入选「不适用」。画面不足或题目有歧义，用「报告问题」。</li></ol><div>${button("开始标注","begin","primary")}</div></div>`;
-      $("[data-action=begin]").onclick=()=>navigate("score");
-    }else work(TRAINING,s.practice(person.id));
+    const passed=person.training==="passed";
+    $("#main").innerHTML=heading("培训","",badge(passed?"已通过":"还没通过",passed?"ok":"wait"))+`<div class="panel pad stack training-start">
+    <ol><li>先看守则里的三个例子。</li><li>做一道练习。看完视频再答，两题都要写理由。</li><li>通过后开始标注。</li></ol>
+    ${guideLinks()}<div>${button(passed?"开始标注":"做练习","begin","primary")}</div></div>`;
+    $("[data-action=begin]").onclick=()=>navigate(passed?"score":"practice");
   }
   function mine(){
     const rows=s.personal(user).slice().reverse();
@@ -297,6 +299,10 @@
     if(person.id===s.admin.id){if(view==="rounds")admin.rounds(main);else admin.people(main);return;}
     if(mobile){main.innerHTML=heading("请在电脑上标注","使用桌面浏览器打开同一链接。");return;}
     if(view==="training"){training(person);return;}
+    if(view==="practice"){
+      if(person.training==="passed"){navigate("training");return;}
+      work(TRAINING,s.practice(person.id));return;
+    }
     if(view==="mine"){mine();return;}
     function unavailable(message){main.innerHTML=heading(types[view])+`<div class="panel empty">${esc(message)}</div>`;}
     if(person.training!=="passed"){

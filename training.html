@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>机器人视频标注守则</title>
+<link rel="stylesheet" href="./training.css">
+</head><body>
+<header class="guide-nav">
+  <a href="./">回标注站</a>
+  <a href="./robot-annotation-training.pdf" download>下载培训 PDF</a>
+</header>
+<main>
+<section class="sheet">
+  <h1>机器人视频标注守则</h1>
+  <p class="lead">用电脑打开标注站。先看完视频，再选答案、写理由。</p>
+  <div class="steps" aria-label="标注顺序">
+    <div><strong>1. 看完</strong><p>有几局就看几局。有多个视角时一起看，别拖到片尾跳过前面。</p></div>
+    <div><strong>2. 作答</strong><p>看清这题问什么。做没做成、动作合不合理，分开判。</p></div>
+    <div><strong>3. 写理由</strong><p>一句话写清哪个东西、什么时候、发生了什么。需要时标一段视频。</p></div>
+  </div>
+
+  <h2>先看能不能判</h2>
+  <table>
+    <thead><tr><th scope="col">遇到的情况</th><th scope="col">怎么选</th></tr></thead>
+    <tbody>
+      <tr><td>能看清，机器人根本没开始做这件事</td><td>整局没做成。若是指令评分，按「没做这件事」给 1 分。没轮到的阶段选「不适用」。</td></tr>
+      <tr><td>动手了，这一步没做成</td><td>这一步选「失败」。例如夹爪合上了，方块一直没离桌。</td></tr>
+      <tr><td>问的是某次接触或碰撞，实际没发生</td><td>该小题选「不适用」。整段物理分还能按拍到的动作打。</td></tr>
+      <tr><td>挡住了，或没拍到结尾</td><td>关键画面看不到，用「报告问题」。写清哪里挡住了或缺了哪一段。</td></tr>
+    </tbody>
+  </table>
+
+  <h2>同组比较</h2>
+  <p>把 A、B 都看完，再按题目里的同一个要求来比。比如题目问谁把红块放进盘里，就看哪一局做到了。两局在这件事上结果相同，选「并列」。看不清其中一局时，报告问题。</p>
+
+  <h2>理由就写画面里的事</h2>
+  <div class="note">
+    <p><strong>可以写</strong>　约 2 秒，夹爪在红块旁边合上了，红块一直没离开桌面。</p>
+    <p><strong>太笼统</strong>　这个不自然。看起来不太对。</p>
+  </div>
+  <footer class="sheet-footer"><span>机器人视频标注守则</span><span>1 / 3</span></footer>
+</section>
+
+<section class="sheet">
+  <h2 class="page-title">单视频怎么打分</h2>
+  <p class="lead">先打物理分。确认后再看指令、打完成分。两题各写一句理由。</p>
+  <table class="scale">
+    <thead><tr><th scope="col">分数</th><th scope="col">物理合理性</th><th scope="col">指令完成度</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">1</th><td><strong>整段都不对</strong>物体反复变形或跳位，主要动作都接不上。</td><td><strong>没做这件事</strong>没开始做指令里的事，或完全做了别的事。</td></tr>
+      <tr><th scope="row">2</th><td><strong>关键动作不对</strong>关键动作出现明显错误，如方块穿过夹爪或瞬间移位。</td><td><strong>做错了</strong>动手了，但拿错东西或做错关键一步。</td></tr>
+      <tr><th scope="row">3</th><td><strong>一处明显异常</strong>某一小段明显不对，前后主要动作还看得懂。</td><td><strong>做到一半</strong>做对了前一部分，最后没达到要求。</td></tr>
+      <tr><th scope="row">4</th><td><strong>只有小问题</strong>能指出一点小异常，没影响抓取、搬运等主要动作。</td><td><strong>差一个小细节</strong>主要目标做到了，只漏了非关键要求。</td></tr>
+      <tr><th scope="row">5</th><td><strong>没看到异常</strong>画面里看得见的接触和运动都合理。</td><td><strong>做成了</strong>东西、动作和最后状态都符合指令。</td></tr>
+    </tbody>
+  </table>
+
+  <h2>分阶段的任务</h2>
+  <p>按题目给出的顺序看。以「抓起红块、移到托盘上方、松手放稳」为例：</p>
+  <table>
+    <thead><tr><th scope="col">阶段</th><th scope="col">看到什么才算成功</th></tr></thead>
+    <tbody>
+      <tr><td>抓取</td><td>夹爪夹住红块，红块离开桌面。</td></tr>
+      <tr><td>搬运</td><td>红块跟着夹爪移到托盘上方。</td></tr>
+      <tr><td>放置</td><td>夹爪松开，红块留在托盘里。</td></tr>
+    </tbody>
+  </table>
+  <p class="note">夹爪试着抓了，红块却没离桌，抓取判失败。后面的搬运和放置填不适用，整局判失败。</p>
+  <footer class="sheet-footer"><span>机器人视频标注守则</span><span>2 / 3</span></footer>
+</section>
+
+<section class="sheet">
+  <h2 class="page-title">三个例子</h2>
+  <p class="lead">这三段的要求都是把红块放进绿色托盘，最后松开夹爪。</p>
+  <article class="example">
+    <div class="example-media">
+      <video controls preload="none" playsinline poster="./media/training-wrong.jpg" src="./media/s02.webm" aria-label="拿错方块的视频"></video>
+      <img src="./media/training-wrong.jpg" alt="蓝块在绿色托盘里，红块留在桌上">
+    </div>
+    <div><h3>拿错了方块</h3><p class="result">物理 5 分　指令 2 分</p>
+      <p>夹爪正常夹起方块，把它放进盘里。最后盘里是蓝块，红块还在桌上。</p>
+    </div>
+  </article>
+  <article class="example">
+    <div class="example-media">
+      <video controls preload="none" playsinline poster="./media/training-jump.jpg" src="./media/s03.webm" aria-label="方块突然跳到托盘的视频"></video>
+      <img src="./media/training-jump.jpg" alt="搬运途中红块提前出现在托盘里">
+    </div>
+    <div><h3>方块跳到了盘里</h3><p class="result">物理 2 分　指令 5 分</p>
+      <p>约 3.1 秒，夹爪还没到盘上方，红块已经跳到盘里。到片尾，红块在盘里，夹爪也松开了。</p>
+    </div>
+  </article>
+  <article class="example">
+    <div class="example-media">
+      <video controls preload="none" playsinline poster="./media/training-fail.jpg" src="./media/s04.webm" aria-label="夹爪没抓起方块的视频"></video>
+      <img src="./media/training-fail.jpg" alt="夹爪靠近红块合拢，红块仍在桌面">
+    </div>
+    <div><h3>没抓起来</h3><p class="result">抓取失败　整局失败</p>
+      <p>夹爪靠近红块并合上，红块始终没离桌。后面的搬运和放置都填「不适用」。</p>
+    </div>
+  </article>
+  <p class="note">如果比较最后两局的指令完成度，选红块最后在盘里的一局。搬运中跳位的问题记在物理题里。</p>
+  <a class="guide-back" href="https://chengye629.github.io/robot-annotation-demo/">打开机器人视频标注站</a>
+  <footer class="sheet-footer"><span>机器人视频标注守则</span><span>3 / 3</span></footer>
+</section>
+</main>
+</body></html>

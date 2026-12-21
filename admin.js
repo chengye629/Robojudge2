@@ -71,7 +71,7 @@ export function adminUI({ s, esc, badge, button, heading, showDialog, notify, re
       <option value="excluded">确认 QC 剔除</option><option value="clear">恢复计入 QC</option>
       </select></label>
       <label><span class="label">操作依据</span><textarea name="reason" required maxlength="600" placeholder="填写已经核实的具体情况"></textarea></label>
-      <p id="qc-guidance" class="rule warn" hidden>仅根据明确的行为证据剔除，例如未有效观看、反复提交与画面无关的理由。正常评分分歧保留。</p>
+      <p id="qc-guidance" class="rule warn" hidden>确认没看完，或多次填写与画面无关的内容，再剔除。和别人打分不同，照常保留。</p>
       <div class="action-row"><button class="btn primary">记录操作</button></div>
       </form></div>`);
     modal.querySelector("select[name=action]").onchange=event=>{
@@ -83,7 +83,7 @@ export function adminUI({ s, esc, badge, button, heading, showDialog, notify, re
       if(!reason){notify("请写明操作依据。");return;}
       try{s.updatePerson(id,["active","paused"].includes(next)?"status":"qc",next,reason);}
       catch(error){notify(error.message);return;}
-      modal.close();render();notify("已记录操作。有效覆盖已更新。");detail(id);
+      modal.close();render();notify("已保存。");detail(id);
     };
     modal.querySelectorAll("[data-record]").forEach(link=>link.onclick=()=>record(id,link.dataset.record));
   }
@@ -178,7 +178,7 @@ export function adminUI({ s, esc, badge, button, heading, showDialog, notify, re
     const stats=agreement(TASKS,s.accepted);
     const percent=(count,total)=>total?Math.round(100*count/total)+"%":"—";
     return `<details class="panel pad agreement-panel"><summary><strong>标注者一致性</strong></summary>
-      <p class="notice">每道题至少两份有效标注才纳入配对。表中显示 QC 后的原始判断，供聚合前核对。</p><div class="table-wrap"><table><thead><tr><th>指标</th><th>题数</th><th>配对数</th><th>完全一致</th><th>相差 ≤ 1 档</th><th>不适用</th></tr></thead><tbody>
+      <p class="notice">同一题有两份有效标注就能比较。三个人答同一题，会比较三对。</p><div class="table-wrap"><table><thead><tr><th>题目</th><th>题数</th><th>配对数</th><th>完全一致</th><th>相差一档以内</th><th>不适用</th></tr></thead><tbody>
       ${stats.map(m=>`<tr><td>${esc(m.label)}</td><td>${m.items}</td><td>${m.pairs}</td><td>${percent(m.exact,m.pairs)}</td><td>${m.ordinal?percent(m.adjacent,m.pairs):"—"}</td><td>${m.notApplicable?m.notApplicable+" / "+m.answers:"—"}</td></tr>`).join("")}</tbody></table></div></details>`;
   }
 
@@ -208,7 +208,7 @@ export function adminUI({ s, esc, badge, button, heading, showDialog, notify, re
     const modal=showDialog(t.id+" · 材料",`<div class="form-stack"><p><strong>${esc(t.prompt)}</strong></p><p>${esc(t.expected)}</p>
       <div class="media-grid ${episodes.length>1?"double":""}">${episodes.map(({episode,label})=>mediaCard(episode,label,esc,true)).join("")}</div>
       ${reports.length?`<div class="rule warn">${reports.map(r=>`<p>${esc(r.report)}</p>`).join("")}</div>`:""}
-      <p class="secondary">核对题意、预期、画面可见性和同组来源。</p><div class="action-row">${button(s.state.reviewed[t.id]?"退回材料":"确认材料已审","review-material",s.state.reviewed[t.id]?"":"primary")}</div></div>`,true);
+      <p class="secondary">检查题目是否清楚，视频里能不能看清要判的事，同一组是不是同一来源。</p><div class="action-row">${button(s.state.reviewed[t.id]?"退回材料":"确认材料已审","review-material",s.state.reviewed[t.id]?"":"primary")}</div></div>`,true);
     inspectMedia(episodes);
     modal.querySelector("[data-action=review-material]").onclick=()=>{
       s.state.reviewed[t.id]=!s.state.reviewed[t.id];
